@@ -18,8 +18,8 @@ Stack: Exact (Contract + TypeScript + `app.forma`) · Local SQLite (`app:/data/k
 - [x] **T1 (Phase 1)** — `S1–S8`: Foundation, `app.forma`, bundled fonts, pure domain core (`src/domain/`), local SQLite layer (`src/db/`), unit tests (`tests/domain.test.ts`, `tests/db.test.ts`) · Route: inline · Commit: `7a4042b`
 - [x] **T2 (Phase 2)** — `S1, S3, S4, S5, S7`: Today Bento View, block lifecycle actions, daily habits, guided soft shutdown & overtime override (`src/features/today/`, `app.contract`, `app.ts`) · Route: inline · Commit: `2c9fb0e`
 - [x] **T3 (Phase 3)** — `S1, S2, S6, S7`: Goals & milestones (`src/features/goals/`), Day Modes & habits editor (`src/features/modes/`), Weekly Kaizen Review (`src/features/kaizen/`) · Route: inline · Commit: `0a1d9ab`
-- [x] **T4 (Phase 4)** — `S8`: Supabase schema + RLS migration, Exact GoTrue auth (`src/supabase/auth.ts`), offline-first LWW sync engine (`src/sync/engine.ts`), Account UI (`src/features/account/`), sync tests (`tests/sync.test.ts`) · Route: inline · Commit: recorded after commit
-- [ ] **T5 (Phase 5)** — `S7, S8`: Cloudflare Workers + Static Assets + 3-day keepalive cron (`cloudflare.config.ts`, `worker/index.ts`), full Contract UI tests (`app.test.contract`), end-to-end verification · Route: inline · Commit: pending
+- [x] **T4 (Phase 4)** — `S8`: Supabase schema + RLS migration, Exact GoTrue auth (`src/supabase/auth.ts`), offline-first LWW sync engine (`src/sync/engine.ts`), Account UI (`src/features/account/`), sync tests (`tests/sync.test.ts`) · Route: inline · Commit: `977091e`
+- [x] **T5 (Phase 5)** — `S7, S8`: Cloudflare Workers + Static Assets + 3-day keepalive cron (`cloudflare.config.ts`, `worker/index.ts`), full Contract UI tests (`app.test.contract`), end-to-end verification · Route: inline · Commit: recorded after commit
 
 ## Log
 
