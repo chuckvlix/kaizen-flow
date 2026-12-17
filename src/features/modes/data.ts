@@ -1,0 +1,198 @@
+import type { Sources } from '../../../app.contract.d.ts';
+import {
+  addModeBlock,
+  archiveHabit,
+  createDayMode,
+  createHabit,
+  deleteModeBlock,
+  ensureSeeded,
+  listAllModeBlocks,
+  listDayModes,
+  listGoals,
+  listHabits,
+  updateDayMode,
+} from '../../db/repo.ts';
+import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
+import { formatMinute } from '../../domain/dates.ts';
+import {
+  CATEGORY_LABELS,
+  formatWeekdaysLabel,
+  normalizeCategory,
+  parseTimeText,
+} from '../shared/format.ts';
+
+function parseWeekdaysCsv(csv: string): number[] {
+  return csv
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '')
+    .map((s) => Number(s))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+}
+
+export const modesSources: Pick<
+  Sources,
+  | 'loadModesView'
+  | 'createMode'
+  | 'saveModeEdit'
+  | 'createModeBlock'
+  | 'removeModeBlock'
+  | 'createHabitItem'
+  | 'removeHabitItem'
+> = {
+  loadModesView: async ([nowMs], _store, storage) => {
+    try {
+      return await useDb(storage, async (db) => {
+        await ensureSeeded(db, nowMs);
+        const [modes, allBlocks, habits, goals] = await Promise.all([
+          listDayModes(db),
+          listAllModeBlocks(db),
+          listHabits(db),
+          listGoals(db),
+        ]);
+
+        const goalTitleById = new Map(goals.map((g) => [g.id, g.title]));
+
+        return {
+          modes: modes.map((m) => {
+            const blocks = allBlocks.filter((b) => b.mode_id === m.id);
+            return {
+              id: m.id,
+              name: m.name,
+              shutdownMinute: m.shutdown_minute,
+              shutdownLabel: formatMinute(m.shutdown_minute),
+              weekdaysCsv: m.weekdays.join(','),
+              weekdaysLabel: formatWeekdaysLabel(m.weekdays),
+              sun: m.weekdays.includes(0),
+              mon: m.weekdays.includes(1),
+              tue: m.weekdays.includes(2),
+              wed: m.weekdays.includes(3),
+              thu: m.weekdays.includes(4),
+              fri: m.weekdays.includes(5),
+              sat: m.weekdays.includes(6),
+              blocks: blocks.map((b) => ({
+                id: b.id,
+                title: b.title,
+                category: b.category,
+                categoryLabel: CATEGORY_LABELS[b.category],
+                timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
+                goalTitle: b.goal_id ? (goalTitleById.get(b.goal_id) ?? '') : '',
+              })),
+            };
+          }),
+          habits: habits
+            .filter((h) => !h.archived)
+            .map((h) => ({
+              id: h.id,
+              title: h.title,
+              weeklyTargetDays: h.weekly_target_days,
+            })),
+          goals: goals
+            .filter((g) => !g.archived)
+            .map((g) => ({
+              id: g.id,
+              title: g.title,
+            })),
+        };
+      });
+    } catch (err) {
+      if (isBakeStorageError(err)) {
+        return { modes: [], habits: [], goals: [] };
+      }
+      throw err;
+    }
+  },
+
+  createMode: async ([name, shutdownText, weekdaysCsv, nowMs], _store, storage) => {
+    const cleanName = name.trim();
+    if (!cleanName) return { ok: false, error: 'Enter a mode name.' };
+    const shutdownMinute = parseTimeText(shutdownText);
+    if (shutdownMinute === null || shutdownMinute >= 1440) {
+      return { ok: false, error: 'Use HH:MM format for shutdown time, like 18:30.' };
+    }
+    await useDb(storage, (db) =>
+      createDayMode(
+        db,
+        {
+          name: cleanName,
+          shutdownMinute,
+          weekdays: parseWeekdaysCsv(weekdaysCsv),
+        },
+        nowMs,
+      ),
+    );
+    return { ok: true, error: '' };
+  },
+
+  saveModeEdit: async ([modeId, name, shutdownText, weekdaysCsv, nowMs], _store, storage) => {
+    const cleanName = name.trim();
+    if (!cleanName) return { ok: false, error: 'Enter a mode name.' };
+    const shutdownMinute = parseTimeText(shutdownText);
+    if (shutdownMinute === null || shutdownMinute >= 1440) {
+      return { ok: false, error: 'Use HH:MM format for shutdown time, like 18:30.' };
+    }
+    await useDb(storage, (db) =>
+      updateDayMode(
+        db,
+        modeId,
+        {
+          name: cleanName,
+          shutdownMinute,
+          weekdays: parseWeekdaysCsv(weekdaysCsv),
+        },
+        nowMs,
+      ),
+    );
+    return { ok: true, error: '' };
+  },
+
+  createModeBlock: async (
+    [modeId, title, rawCategory, startText, endText, goalId, nowMs],
+    _store,
+    storage,
+  ) => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return { ok: false, error: 'Enter a template block title.' };
+    const startMinute = parseTimeText(startText);
+    const endMinute = parseTimeText(endText);
+    if (startMinute === null || endMinute === null) {
+      return { ok: false, error: 'Use HH:MM format, for example 09:00.' };
+    }
+    if (endMinute <= startMinute) {
+      return { ok: false, error: 'End time must be after start time.' };
+    }
+    await useDb(storage, (db) =>
+      addModeBlock(
+        db,
+        {
+          modeId,
+          title: cleanTitle,
+          category: normalizeCategory(rawCategory),
+          startMinute,
+          endMinute,
+          goalId: goalId.trim() || null,
+        },
+        nowMs,
+      ),
+    );
+    return { ok: true, error: '' };
+  },
+
+  removeModeBlock: async ([modeBlockId, nowMs], _store, storage) => {
+    await useDb(storage, (db) => deleteModeBlock(db, modeBlockId, nowMs));
+    return { ok: true, error: '' };
+  },
+
+  createHabitItem: async ([title, weeklyTargetDays, nowMs], _store, storage) => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return { ok: false, error: 'Enter a habit title.' };
+    const target = Math.max(1, Math.min(7, Math.round(weeklyTargetDays || 5)));
+    await useDb(storage, (db) => createHabit(db, cleanTitle, target, nowMs));
+    return { ok: true, error: '' };
+  },
+
+  removeHabitItem: async ([habitId, nowMs], _store, storage) => {
+    await useDb(storage, (db) => archiveHabit(db, habitId, nowMs));
+    return { ok: true, error: '' };
+  },
+};

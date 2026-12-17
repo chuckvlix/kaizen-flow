@@ -23,6 +23,7 @@ import type {
   Habit,
   HabitLog,
   IdGenerator,
+  KaizenReview,
   ModeBlock,
   SyncState,
   WeeklyKaizenSummary,
@@ -743,4 +744,422 @@ export async function getWeeklyOverview(
     blockRows.rows.map(mapDayBlock),
     habitLogRows.rows.map(mapHabitLog),
   );
+}
+
+/** List all active template blocks across all Day Modes. */
+export async function listAllModeBlocks(db: DbAdapter): Promise<ModeBlock[]> {
+  const res = await db.query(
+    `SELECT id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
+     FROM mode_blocks WHERE deleted_at IS NULL ORDER BY start_minute ASC, sort_order ASC`,
+  );
+  return res.rows.map(mapModeBlock);
+}
+
+export interface GoalInput {
+  title: string;
+  area: GoalArea;
+  targetUnit: GoalTargetUnit;
+  weeklyTarget: number;
+  hasMilestones: boolean;
+}
+
+/** Create a new long-term goal with a weekly measurable target and optional milestones. */
+export async function createGoal(
+  db: DbAdapter,
+  input: GoalInput,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<Goal> {
+  const goal: Goal = {
+    id: nextId(),
+    user_id: userId,
+    title: input.title,
+    area: input.area,
+    target_unit: input.targetUnit,
+    weekly_target: Math.max(1, Math.round(input.weeklyTarget)),
+    has_milestones: input.hasMilestones,
+    archived: false,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+    [
+      goal.id,
+      goal.user_id,
+      goal.title,
+      goal.area,
+      goal.target_unit,
+      goal.weekly_target,
+      Number(goal.has_milestones),
+      goal.updated_at,
+    ],
+  );
+  return goal;
+}
+
+/** Update an existing goal's configuration or archived status. */
+export async function updateGoal(
+  db: DbAdapter,
+  goalId: string,
+  input: GoalInput & { archived: boolean },
+  nowMs: number,
+): Promise<void> {
+  const res = await db.execute(
+    `UPDATE goals
+     SET title = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
+         updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [
+      input.title,
+      input.area,
+      input.targetUnit,
+      Math.max(1, Math.round(input.weeklyTarget)),
+      Number(input.hasMilestones),
+      Number(input.archived),
+      nowMs,
+      goalId,
+    ],
+  );
+  if (res.changes === 0) {
+    throw new Error(`Goal not found: "${goalId}"`);
+  }
+}
+
+/** Append an ordered milestone to a goal. */
+export async function addGoalMilestone(
+  db: DbAdapter,
+  goalId: string,
+  title: string,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<GoalMilestone> {
+  const maxRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM goal_milestones WHERE goal_id = ? AND deleted_at IS NULL`,
+    [goalId],
+  );
+  const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
+  const milestone: GoalMilestone = {
+    id: nextId(),
+    user_id: userId,
+    goal_id: goalId,
+    title,
+    sort_order: sortOrder,
+    completed_at: null,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 'pending')`,
+    [
+      milestone.id,
+      milestone.user_id,
+      milestone.goal_id,
+      milestone.title,
+      milestone.sort_order,
+      milestone.updated_at,
+    ],
+  );
+  return milestone;
+}
+
+/** Toggle a goal milestone's completion state. */
+export async function toggleGoalMilestone(
+  db: DbAdapter,
+  milestoneId: string,
+  completed: boolean,
+  nowMs: number,
+): Promise<void> {
+  await db.execute(
+    `UPDATE goal_milestones
+     SET completed_at = ?, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [completed ? nowMs : null, nowMs, milestoneId],
+  );
+}
+
+/** Soft-delete a goal milestone for cross-device sync. */
+export async function deleteGoalMilestone(
+  db: DbAdapter,
+  milestoneId: string,
+  nowMs: number,
+): Promise<void> {
+  await db.execute(
+    `UPDATE goal_milestones
+     SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [nowMs, nowMs, milestoneId],
+  );
+}
+
+export interface DayModeInput {
+  name: string;
+  shutdownMinute: number;
+  weekdays: number[];
+}
+
+/** Create a new reusable Day Mode template. */
+export async function createDayMode(
+  db: DbAdapter,
+  input: DayModeInput,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<DayMode> {
+  const maxRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM day_modes WHERE deleted_at IS NULL`,
+  );
+  const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
+  const mode: DayMode = {
+    id: nextId(),
+    user_id: userId,
+    name: input.name,
+    shutdown_minute: input.shutdownMinute,
+    weekdays: input.weekdays,
+    is_default: false,
+    sort_order: sortOrder,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO day_modes (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, 'pending')`,
+    [
+      mode.id,
+      mode.user_id,
+      mode.name,
+      mode.shutdown_minute,
+      JSON.stringify(mode.weekdays),
+      mode.sort_order,
+      mode.updated_at,
+    ],
+  );
+  return mode;
+}
+
+/** Update a Day Mode's name, shutdown time, and default weekday assignments. */
+export async function updateDayMode(
+  db: DbAdapter,
+  modeId: string,
+  input: DayModeInput,
+  nowMs: number,
+): Promise<void> {
+  const res = await db.execute(
+    `UPDATE day_modes
+     SET name = ?, shutdown_minute = ?, weekdays_json = ?, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [input.name, input.shutdownMinute, JSON.stringify(input.weekdays), nowMs, modeId],
+  );
+  if (res.changes === 0) {
+    throw new Error(`DayMode not found: "${modeId}"`);
+  }
+}
+
+export interface ModeBlockInput {
+  modeId: string;
+  title: string;
+  category: BlockCategory;
+  startMinute: number;
+  endMinute: number;
+  goalId: string | null;
+}
+
+/** Add a template block to a Day Mode. */
+export async function addModeBlock(
+  db: DbAdapter,
+  input: ModeBlockInput,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<ModeBlock> {
+  const maxRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM mode_blocks WHERE mode_id = ? AND deleted_at IS NULL`,
+    [input.modeId],
+  );
+  const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
+  const block: ModeBlock = {
+    id: nextId(),
+    user_id: userId,
+    mode_id: input.modeId,
+    title: input.title,
+    category: input.category,
+    start_minute: input.startMinute,
+    end_minute: input.endMinute,
+    goal_id: input.goalId,
+    sort_order: sortOrder,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO mode_blocks (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+    [
+      block.id,
+      block.user_id,
+      block.mode_id,
+      block.title,
+      block.category,
+      block.start_minute,
+      block.end_minute,
+      block.goal_id,
+      block.sort_order,
+      block.updated_at,
+    ],
+  );
+  return block;
+}
+
+/** Soft-delete a template block from a Day Mode without altering materialized day_blocks. */
+export async function deleteModeBlock(
+  db: DbAdapter,
+  modeBlockId: string,
+  nowMs: number,
+): Promise<void> {
+  await db.execute(
+    `UPDATE mode_blocks
+     SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [nowMs, nowMs, modeBlockId],
+  );
+}
+
+/** Create a lightweight unscheduled daily habit. */
+export async function createHabit(
+  db: DbAdapter,
+  title: string,
+  weeklyTargetDays: number,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<Habit> {
+  const maxRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM habits WHERE deleted_at IS NULL`,
+  );
+  const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
+  const habit: Habit = {
+    id: nextId(),
+    user_id: userId,
+    title,
+    weekly_target_days: Math.max(1, Math.min(7, Math.round(weeklyTargetDays))),
+    sort_order: sortOrder,
+    archived: false,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO habits (id, user_id, title, weekly_target_days, sort_order, archived, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+    [
+      habit.id,
+      habit.user_id,
+      habit.title,
+      habit.weekly_target_days,
+      habit.sort_order,
+      habit.updated_at,
+    ],
+  );
+  return habit;
+}
+
+/** Archive a daily habit while retaining historical habit logs. */
+export async function archiveHabit(
+  db: DbAdapter,
+  habitId: string,
+  nowMs: number,
+): Promise<void> {
+  await db.execute(
+    `UPDATE habits
+     SET archived = 1, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [nowMs, habitId],
+  );
+}
+
+/** Load an existing weekly Kaizen review for a Monday YYYY-MM-DD key. */
+export async function getKaizenReview(
+  db: DbAdapter,
+  weekStartKey: string,
+): Promise<KaizenReview | null> {
+  const res = await db.query(
+    `SELECT id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state
+     FROM kaizen_reviews WHERE week_start_key = ? AND deleted_at IS NULL LIMIT 1`,
+    [weekStartKey],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: asString(row[0]),
+    user_id: asNullableString(row[1]),
+    week_start_key: asString(row[2]),
+    keep_note: asString(row[3]),
+    adjust_note: asString(row[4]),
+    completed_at: asNullableNumber(row[5]),
+    updated_at: asNumber(row[6]),
+    deleted_at: asNullableNumber(row[7]),
+    sync_state: asString(row[8], 'pending') as SyncState,
+  };
+}
+
+/** Upsert weekly Kaizen Keep/Adjust reflection notes by `week_start_key`. */
+export async function saveKaizenReview(
+  db: DbAdapter,
+  weekStartKey: string,
+  keepNote: string,
+  adjustNote: string,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<KaizenReview> {
+  const existing = await getKaizenReview(db, weekStartKey);
+  if (existing) {
+    await db.execute(
+      `UPDATE kaizen_reviews
+       SET keep_note = ?, adjust_note = ?, completed_at = ?, updated_at = ?, sync_state = 'pending'
+       WHERE id = ?`,
+      [keepNote, adjustNote, nowMs, nowMs, existing.id],
+    );
+    return {
+      ...existing,
+      keep_note: keepNote,
+      adjust_note: adjustNote,
+      completed_at: nowMs,
+      updated_at: nowMs,
+      sync_state: 'pending',
+    };
+  }
+
+  const review: KaizenReview = {
+    id: nextId(),
+    user_id: userId,
+    week_start_key: weekStartKey,
+    keep_note: keepNote,
+    adjust_note: adjustNote,
+    completed_at: nowMs,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.execute(
+    `INSERT INTO kaizen_reviews (id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+    [
+      review.id,
+      review.user_id,
+      review.week_start_key,
+      review.keep_note,
+      review.adjust_note,
+      review.completed_at,
+      review.updated_at,
+    ],
+  );
+  return review;
 }

@@ -91,3 +91,95 @@ test "past shutdown activates soft shutdown and guards overtime blocks"
   clock settle
   expect state todayView.isShutdownClosed == true
   expect tree has "shutdown-closed-banner"
+
+test "goals tab manages milestones and creates a new goal"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "tab-goals"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 3
+  tap "Ship Core Product MVP"
+  clock settle
+  tap "Complete Define core workflow & data model"
+  clock data
+  type "new-milestone-input" "Launch web preview"
+  tap "add-milestone-btn"
+  clock data
+  expect state goalsView.goals.0 .nextMilestone == "Build first working prototype"
+  expect state goalsView.goals.0 .milestones.length == 4
+  tap "goal-detail-back"
+  clock settle
+  tap "add-goal"
+  clock settle
+  type "goal-title-input" "Spanish Practice"
+  type "goal-area-select" "study"
+  type "goal-unit-select" "minutes"
+  type "goal-target-input" "180"
+  type "goal-milestones-select" "no"
+  tap "goal-form-save"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 4
+  expect state goalsView.goals.3 .title == "Spanish Practice"
+
+test "modes tab creates a day mode, adds a template block, and adds a daily habit"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "tab-modes"
+  clock data
+  clock settle
+  expect state modesView.modes.length == 2
+  tap "add-mode"
+  clock settle
+  type "new-mode-name" "Light Day"
+  type "new-mode-shutdown" "17:30"
+  tap "add-mode-save"
+  clock data
+  clock settle
+  expect state modesView.modes.length == 3
+  tap "mode-link-Light Day"
+  clock settle
+  type "tmpl-title-input" "Light Study"
+  type "tmpl-start-input" "09:30"
+  type "tmpl-end-input" "10:30"
+  tap "tmpl-add-btn"
+  clock data
+  expect state modesView.modes.2 .blocks.length == 1
+  tap "mode-detail-back"
+  clock settle
+  type "new-habit-input" "Read 10 pages"
+  tap "add-habit-btn"
+  clock data
+  expect state modesView.habits.length == 4
+
+test "kaizen tab summarizes weekly friction and saves reflection across reload"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "Focused Study / Reading"
+  clock settle
+  type "block-action-select" "partial"
+  type "partial-minutes" "30"
+  type "friction-select" "low_energy"
+  tap "block-save"
+  clock data
+  clock settle
+  tap "tab-kaizen"
+  clock data
+  clock settle
+  expect state kaizenView.partialBlocks == 1
+  expect state kaizenView.frictions.0 .tag == "low_energy"
+  type "kaizen-keep-input" "Morning Deep Work worked well"
+  type "kaizen-adjust-input" "Shorten afternoon block"
+  tap "kaizen-save-review"
+  clock data
+  expect state kaizenView.hasSavedReview == true
+  expect tree has "kaizen-review-saved"
+  reload
+  tap "tab-kaizen"
+  clock data
+  expect state kaizenView.keepNote == "Morning Deep Work worked well"
+  expect state kaizenView.adjustNote == "Shorten afternoon block"

@@ -3,16 +3,33 @@ import { describe, expect, test } from 'bun:test';
 import type { SQLCommand, SQLExecution, SQLRows, SQLValue } from '../app.contract.d.ts';
 import {
   addAdHocBlock,
+  addGoalMilestone,
+  addModeBlock,
+  archiveHabit,
   completeDayShutdown,
+  createDayMode,
+  createGoal,
+  createHabit,
+  deleteGoalMilestone,
+  deleteModeBlock,
   ensureSeeded,
+  getKaizenReview,
   getOrCreateDaySchedule,
   getWeeklyOverview,
+  listAllModeBlocks,
+  listGoalMilestones,
+  listGoals,
+  listHabits,
   listModeBlocks,
   moveBlockToDate,
   rescheduleBlockTime,
+  saveKaizenReview,
   switchDayMode,
+  toggleGoalMilestone,
   toggleHabitLog,
   updateBlockStatus,
+  updateDayMode,
+  updateGoal,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 
@@ -195,6 +212,107 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(Number(reschedRow.rows[0][1])).toBe(16 * 60);
       expect(String(reschedRow.rows[0][2])).toBe('unexpected_errand');
       expect(String(reschedRow.rows[0][3])).toBe('pending');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('manages goals, milestones, day modes, habits, and kaizen reviews with pending sync state', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      // Goals & milestones CRUD
+      const goal = await createGoal(
+        adapter,
+        {
+          title: 'Spanish Fluency',
+          area: 'study',
+          targetUnit: 'minutes',
+          weeklyTarget: 180,
+          hasMilestones: true,
+        },
+        2000,
+      );
+      await updateGoal(
+        adapter,
+        goal.id,
+        {
+          title: 'Spanish B2',
+          area: 'study',
+          targetUnit: 'minutes',
+          weeklyTarget: 210,
+          hasMilestones: true,
+          archived: false,
+        },
+        2100,
+      );
+      const ms1 = await addGoalMilestone(adapter, goal.id, 'Finish grammar module', 2200);
+      const ms2 = await addGoalMilestone(adapter, goal.id, 'Complete 5 speaking sessions', 2300);
+      await toggleGoalMilestone(adapter, ms1.id, true, 2400);
+      await deleteGoalMilestone(adapter, ms2.id, 2500);
+
+      const goals = await listGoals(adapter);
+      const updatedGoal = goals.find((g) => g.id === goal.id)!;
+      expect(updatedGoal.title).toBe('Spanish B2');
+      expect(updatedGoal.weekly_target).toBe(210);
+      const milestones = (await listGoalMilestones(adapter)).filter((m) => m.goal_id === goal.id);
+      expect(milestones).toHaveLength(1);
+      expect(milestones[0].completed_at).toBe(2400);
+
+      // Day modes, template blocks & habits CRUD
+      const lightMode = await createDayMode(
+        adapter,
+        { name: 'Light Day', shutdownMinute: 17 * 60 + 30, weekdays: [5] },
+        2600,
+      );
+      await updateDayMode(
+        adapter,
+        lightMode.id,
+        { name: 'Light Friday', shutdownMinute: 17 * 60, weekdays: [5] },
+        2700,
+      );
+      const tmpl = await addModeBlock(
+        adapter,
+        {
+          modeId: lightMode.id,
+          title: 'Light Review',
+          category: 'study',
+          startMinute: 9 * 60,
+          endMinute: 10 * 60,
+          goalId: goal.id,
+        },
+        2800,
+      );
+      expect((await listAllModeBlocks(adapter)).some((b) => b.id === tmpl.id)).toBe(true);
+      await deleteModeBlock(adapter, tmpl.id, 2900);
+      expect((await listModeBlocks(adapter, lightMode.id))).toHaveLength(0);
+
+      const habit = await createHabit(adapter, 'Read 10 pages', 5, 3000);
+      await archiveHabit(adapter, habit.id, 3100);
+      const archivedHabit = (await listHabits(adapter)).find((h) => h.id === habit.id)!;
+      expect(archivedHabit.archived).toBe(true);
+
+      // Kaizen weekly review upsert
+      expect(await getKaizenReview(adapter, '2026-12-14')).toBeNull();
+      await saveKaizenReview(
+        adapter,
+        '2026-12-14',
+        'Morning deep work rhythm worked well',
+        'Trim afternoon block to 45m',
+        3200,
+      );
+      await saveKaizenReview(
+        adapter,
+        '2026-12-14',
+        'Morning deep work + hydration worked well',
+        'Trim afternoon block to 45m',
+        3300,
+      );
+      const review = (await getKaizenReview(adapter, '2026-12-14'))!;
+      expect(review.keep_note).toBe('Morning deep work + hydration worked well');
+      expect(review.sync_state).toBe('pending');
     } finally {
       raw.close();
     }

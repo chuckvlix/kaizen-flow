@@ -1,5 +1,8 @@
 // Kaizen Flow: Root navigation, clock, and shared feature orchestration.
 use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet, TodayView, Reply, Time from "./src/features/today/ui.contract"
+use GoalsScreen, GoalDetailScreen, GoalFormSheet, GoalsView from "./src/features/goals/ui.contract"
+use ModesScreen, ModeDetailScreen, AddModeSheet, ModesView from "./src/features/modes/ui.contract"
+use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
 
 font "Plus Jakarta Sans"
   500 700 = "assets/fonts/PlusJakartaSans.ttf"
@@ -17,34 +20,65 @@ routes nav
     shutdown "/today/shutdown"
     switchMode "/today/mode"
   tab goals "/goals"
+    addGoal "/goals/add"
+    goalDetail "/goals/:id"
+    editGoal "/goals/:id/edit"
   tab kaizen "/kaizen"
   tab modes "/modes"
+    addMode "/modes/add"
+    modeDetail "/modes/:id"
 
 component KaizenFlow
   resource time = exactTime() as shape Time
   state now = 0
   state dayOffset = 0 persist
+  state weekOffset = 0
   state sheetError = ""
+  state inlineError = ""
 
   derive shown = time.epochAtZero + now
   derive targetMs = shown + dayOffset * 86400000
   derive selectedDate = formatDate(targetMs, time.utcOffset, "iso")
   derive dayLabel = formatDay(targetMs, shown, time.utcOffset, "day")
   derive minuteTick = floor(shown / 60000)
+  derive kaizenDate = formatDate(shown + weekOffset * 7 * 86400000, time.utcOffset, "iso")
 
   resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick) as shape TodayView else empty()
+  resource goalsView = loadGoalsView(selectedDate, time.utcOffset, minuteTick) as shape GoalsView else empty()
+  resource modesView = loadModesView() with shown as shape ModesView else empty()
+  resource kaizenView = loadKaizenView(kaizenDate) with shown as shape KaizenView else empty()
 
-  mutation blockUpdated as shape Reply queue refreshes todayView then afterBlockUpdated
-  mutation blockRescheduled as shape Reply queue refreshes todayView then afterBlockRescheduled
-  mutation blockMoved as shape Reply queue refreshes todayView then afterBlockMoved
-  mutation blockCreated as shape Reply queue refreshes todayView then afterBlockCreated
-  mutation modeChanged as shape Reply queue refreshes todayView then afterModeChanged
+  // Today mutations
+  mutation blockUpdated as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockUpdated
+  mutation blockRescheduled as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockRescheduled
+  mutation blockMoved as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockMoved
+  mutation blockCreated as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockCreated
+  mutation modeChanged as shape Reply queue refreshes todayView, goalsView, kaizenView then afterModeChanged
   mutation shutdownDone as shape Reply queue refreshes todayView then afterShutdownDone
-  mutation habitToggled as shape Reply queue refreshes todayView
-  mutation quickMoved as shape Reply queue refreshes todayView
-  mutation quickSkipped as shape Reply queue refreshes todayView
+  mutation habitToggled as shape Reply queue refreshes todayView, kaizenView
+  mutation quickMoved as shape Reply queue refreshes todayView, goalsView, kaizenView
+  mutation quickSkipped as shape Reply queue refreshes todayView, goalsView, kaizenView
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone)
+  // Goals mutations
+  mutation goalCreated as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView then afterGoalCreated
+  mutation goalEdited as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView then afterGoalEdited
+  mutation milestoneAdded as shape Reply queue refreshes goalsView, todayView then afterMilestoneAdded
+  mutation milestoneToggled as shape Reply queue refreshes goalsView, todayView then afterMilestoneToggled
+  mutation milestoneDeleted as shape Reply queue refreshes goalsView, todayView then afterMilestoneDeleted
+
+  // Modes & Habits mutations
+  mutation modeCreated as shape Reply queue refreshes modesView, todayView then afterModeCreated
+  mutation modeEdited as shape Reply queue refreshes modesView, todayView then afterModeEdited
+  mutation modeBlockAdded as shape Reply queue refreshes modesView then afterModeBlockAdded
+  mutation modeBlockDeleted as shape Reply queue refreshes modesView then afterModeBlockDeleted
+  mutation habitCreated as shape Reply queue refreshes modesView, todayView, kaizenView then afterHabitCreated
+  mutation habitArchived as shape Reply queue refreshes modesView, todayView, kaizenView then afterHabitArchived
+
+  // Kaizen mutations
+  mutation reviewSaved as shape Reply queue refreshes kaizenView then afterInlineKaizen
+
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(goalCreated) or pending(goalEdited) or pending(modeCreated)
+  derive anyInlineBusy = pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
 
   task tick mount
     every(60000, stepClock)
@@ -54,14 +88,17 @@ component KaizenFlow
 
   action pickTab(name: string)
     sheetError = ""
+    inlineError = ""
     nav = select(nav, name)
 
   action follow(url: string)
     sheetError = ""
+    inlineError = ""
     nav = go(nav, url)
 
   action back
     sheetError = ""
+    inlineError = ""
     nav = back(nav)
 
   action prevDay
@@ -73,9 +110,34 @@ component KaizenFlow
   action resetDay
     dayOffset = 0
 
+  action prevWeek
+    weekOffset = weekOffset - 1
+
+  action nextWeek
+    weekOffset = weekOffset + 1
+
+  action resetWeek
+    weekOffset = 0
+
   action reloadToday
     refresh todayView
 
+  action reloadGoals
+    refresh goalsView
+
+  action reloadModes
+    refresh modesView
+
+  action reloadKaizen
+    refresh kaizenView
+
+  action goGoalsTab
+    nav = select(nav, "goals")
+
+  action goModesTab
+    nav = select(nav, "modes")
+
+  // Today actions
   action toggleHabit(habitId: string, completed: bool)
     let at = time.epochAtZero + performanceNow()
     now = performanceNow()
@@ -127,6 +189,82 @@ component KaizenFlow
     sheetError = ""
     send shutdownDone = finishShutdown(selectedDate, at)
 
+  // Goals actions
+  action submitGoalCreate(title: string, area: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send goalCreated = saveNewGoal(title, area, targetUnit, weeklyTarget, hasMilestones, at)
+
+  action submitGoalEdit(goalId: string, title: string, area: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool, archived: bool)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send goalEdited = saveGoalEdit(goalId, title, area, targetUnit, weeklyTarget, hasMilestones, archived, at)
+
+  action addMilestone(goalId: string, title: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send milestoneAdded = createMilestone(goalId, title, at)
+
+  action toggleMilestone(milestoneId: string, completed: bool)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send milestoneToggled = toggleMilestoneItem(milestoneId, completed, at)
+
+  action deleteMilestone(milestoneId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send milestoneDeleted = removeMilestoneItem(milestoneId, at)
+
+  // Modes & Habits actions
+  action submitModeCreate(name: string, shutdownText: string, weekdaysCsv: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send modeCreated = createMode(name, shutdownText, weekdaysCsv, at)
+
+  action saveModeSettings(modeId: string, name: string, shutdownText: string, weekdaysCsv: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send modeEdited = saveModeEdit(modeId, name, shutdownText, weekdaysCsv, at)
+
+  action addTemplateBlock(modeId: string, title: string, category: string, startText: string, endText: string, goalId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send modeBlockAdded = createModeBlock(modeId, title, category, startText, endText, goalId, at)
+
+  action removeTemplateBlock(modeBlockId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send modeBlockDeleted = removeModeBlock(modeBlockId, at)
+
+  action addHabit(title: string, weeklyTargetDays: number)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send habitCreated = createHabitItem(title, weeklyTargetDays, at)
+
+  action archiveHabit(habitId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send habitArchived = removeHabitItem(habitId, at)
+
+  // Kaizen actions
+  action submitWeeklyReview(weekStartKey: string, keepNote: string, adjustNote: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    inlineError = ""
+    send reviewSaved = saveWeeklyReview(weekStartKey, keepNote, adjustNote, at)
+
+  // Reply handlers
   action afterBlockUpdated
     handleSheetReply(blockUpdated)
 
@@ -145,6 +283,15 @@ component KaizenFlow
   action afterShutdownDone
     handleSheetReply(shutdownDone)
 
+  action afterGoalCreated
+    handleSheetReply(goalCreated)
+
+  action afterGoalEdited
+    handleSheetReply(goalEdited)
+
+  action afterModeCreated
+    handleSheetReply(modeCreated)
+
   action handleSheetReply(reply: option<Reply>)
     match reply
       case some(r)
@@ -155,6 +302,44 @@ component KaizenFlow
           sheetError = r.error
       case none
         sheetError = "Could not save changes."
+
+  action afterMilestoneAdded
+    handleInlineReply(milestoneAdded)
+
+  action afterMilestoneToggled
+    handleInlineReply(milestoneToggled)
+
+  action afterMilestoneDeleted
+    handleInlineReply(milestoneDeleted)
+
+  action afterModeEdited
+    handleInlineReply(modeEdited)
+
+  action afterModeBlockAdded
+    handleInlineReply(modeBlockAdded)
+
+  action afterModeBlockDeleted
+    handleInlineReply(modeBlockDeleted)
+
+  action afterHabitCreated
+    handleInlineReply(habitCreated)
+
+  action afterHabitArchived
+    handleInlineReply(habitArchived)
+
+  action handleInlineReply(reply: option<Reply>)
+    match reply
+      case some(r)
+        inlineError = r.ok ? "" : r.error
+      case none
+        inlineError = "Could not save changes."
+
+  action afterInlineKaizen
+    match reviewSaved
+      case some(r)
+        inlineError = r.ok ? "" : r.error
+      case none
+        inlineError = "Could not save weekly review."
 
   view
     main testId="root" navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter" display="flex" flex-direction="column"
@@ -174,29 +359,24 @@ component KaizenFlow
               else if e.name == "switchMode"
                 SwitchModeSheet(route=e.id, view=todayView, busy=anySheetBusy, onPickMode=pickMode, onCancel=back)
               else if e.name == "goals"
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
-                  header display="flex" align-items="center" padding="8px 16px"
-                    text "Goals" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
-                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
-                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
-                      text "Weekly Goals & Milestones" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
-                      text "Goal management and milestone checklists arrive in Phase 3. Current weekly goal progress is visible in Today’s Weekly Pulse." font-size="0.875rem" color="text.secondary"
+                GoalsScreen(route=e.id, scrollId=`content-${e.id}`, view=goalsView, loading=pending(goalsView), failedRead=failed(goalsView), onReload=reloadGoals)
+              else if e.name == "addGoal"
+                GoalFormSheet(route=e.id, isEdit=false, goalId="", initialTitle="", initialArea="work", initialUnit="minutes", initialTarget=180, initialHasMilestones=true, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onCancel=back)
+              else if e.name == "goalDetail"
+                for g in goalsView.goals.filter(x => x.id == e.params.id) key=g.id
+                  GoalDetailScreen(route=e.id, goal=g, busy=anyInlineBusy, errorText=inlineError, onAddMilestone=addMilestone, onToggleMilestone=toggleMilestone, onDeleteMilestone=deleteMilestone, onBack=back)
+              else if e.name == "editGoal"
+                for g in goalsView.goals.filter(x => x.id == e.params.id) key=g.id
+                  GoalFormSheet(route=e.id, isEdit=true, goalId=g.id, initialTitle=g.title, initialArea=g.area, initialUnit=g.targetUnit, initialTarget=g.weeklyTarget, initialHasMilestones=g.hasMilestones, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onCancel=back)
               else if e.name == "kaizen"
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
-                  header display="flex" align-items="center" padding="8px 16px"
-                    text "Kaizen" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
-                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
-                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
-                      text "Weekly Kaizen Review" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
-                      text "Weekly adherence, friction breakdown, and adjustment notes arrive in Phase 3." font-size="0.875rem" color="text.secondary"
+                KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
-                  header display="flex" align-items="center" padding="8px 16px"
-                    text "Modes" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
-                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
-                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
-                      text "Day Modes & Account Sync" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
-                      text "Day Mode template editing arrives in Phase 3, and Supabase cloud sync arrives in Phase 4." font-size="0.875rem" color="text.secondary"
+                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
+              else if e.name == "addMode"
+                AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
+              else if e.name == "modeDetail"
+                for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
+                  ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
       row role="tablist" testId="tabs"
         button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
           image "symbol:calendar"

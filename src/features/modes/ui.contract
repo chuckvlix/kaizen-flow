@@ -1,0 +1,304 @@
+use EmptyState from "exact:content"
+use GoalOption from "../today/ui.contract"
+
+shape ModeBlockItem
+  id: string
+  title: string
+  category: string
+  categoryLabel: string
+  timeRange: string
+  goalTitle: string
+
+shape ModeConfigItem
+  id: string
+  name: string
+  shutdownMinute: number
+  shutdownLabel: string
+  weekdaysCsv: string
+  weekdaysLabel: string
+  sun: bool
+  mon: bool
+  tue: bool
+  wed: bool
+  thu: bool
+  fri: bool
+  sat: bool
+  blocks: ModeBlockItem[]
+
+shape HabitConfigItem
+  id: string
+  title: string
+  weeklyTargetDays: number
+
+shape ModesView
+  modes: ModeConfigItem[]
+  habits: HabitConfigItem[]
+  goals: GoalOption[]
+
+fn joinWeekdays(sun: bool, mon: bool, tue: bool, wed: bool, thu: bool, fri: bool, sat: bool): string = [(sun ? "0" : ""), (mon ? "1" : ""), (tue ? "2" : ""), (wed ? "3" : ""), (thu ? "4" : ""), (fri ? "5" : ""), (sat ? "6" : "")].filter(x => x != "").join(",")
+
+component ModesScreen
+  props
+    route: number
+    scrollId: string
+    view: ModesView
+    loading: bool
+    failedRead: bool
+    busy: bool
+    errorText: string
+    onAddHabit: action
+    onArchiveHabit: action
+    onReload: action
+  state habitTitle = ""
+  state habitTargetText = "5"
+  derive habitTarget = match parseNumber(habitTargetText) { case some(n) => round(n), case none => 5 }
+  action editHabitTitle(v: string)
+    habitTitle = v
+  action editHabitTarget(v: string)
+    habitTargetText = v
+  action submitHabit
+    if habitTitle.trim() != ""
+      onAddHabit(habitTitle, habitTarget)
+      habitTitle = ""
+      habitTargetText = "5"
+  action setLight
+    setScheme("light")
+  action setDark
+    setScheme("dark")
+  action setSystem
+    setScheme("system")
+  view
+    column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
+        text "Modes" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+        link href=path("addMode") aria-label="New Day Mode" testId="add-mode"
+          image "symbol:add"
+      scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
+        column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
+          if failedRead
+            EmptyState(symbol="symbol:alert", title="Unable to Load Modes", message="Something went wrong reading your templates.")
+              button press=onReload testId="retry-modes"
+                text "Try Again"
+          else
+            row flex-wrap="wrap" align-items="flex-start" gap=16
+              column flex="2 1 340px" min-width=0 gap=16
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="modes-list-card"
+                  row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text "Day Modes" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text `${view.modes.length} ${view.modes.length == 1 ? "mode" : "modes"}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  column gap=10
+                    for m in view.modes key=m.id
+                      link href=path("modeDetail", m.id) testId=`mode-link-${m.name}`
+                        row width="100%" box-sizing="border-box" align-items="center" justify-content="space-between" flex-wrap="wrap" gap=8 padding="14px 16px" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.card"
+                          column flex="1 1 10rem" min-width=0 gap=4
+                            text m.name font-size="0.9375rem" font-weight=600 color="text.primary"
+                            text `${m.weekdaysLabel} · ${m.blocks.length} ${m.blocks.length == 1 ? "block" : "blocks"}` font-size="0.8125rem" color="text.secondary"
+                          row align-items="center" gap=6
+                            text `Shutdown ${m.shutdownLabel}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                            image "symbol:forward-chevron" aria-hidden=true color="text.secondary"
+
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-habits-card"
+                  row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text "Daily Habits" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text `${view.habits.length} active` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  column gap=8
+                    for h in view.habits key=h.id
+                      row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle"
+                        column flex="1 1 10rem" min-width=0 gap=2
+                          text h.title font-size="0.875rem" font-weight=500 color="text.primary"
+                          text `Target: ${h.weeklyTargetDays} ${h.weeklyTargetDays == 1 ? "day" : "days"}/wk` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                        button press=onArchiveHabit(h.id) disabled=busy destructive=true aria-label=`Archive ${h.title}`
+                          image "symbol:delete"
+                  row flex-wrap="wrap" gap=8 align-items="center"
+                    input value=habitTitle input=editHabitTitle placeholder="New habit (e.g. Read 10 pages)" aria-label="New Habit Title" flex="2 1 11rem" min-width=0 testId="new-habit-input"
+                    input value=habitTargetText input=editHabitTarget inputmode="numeric" aria-label="Weekly Habit Target Days" width="4rem" text-align="center" testId="new-habit-target"
+                    button press=submitHabit disabled=(busy or habitTitle.trim() == "") appearance="none" background-color=(habitTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(habitTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="add-habit-btn"
+                      text "Add Habit" font-size="0.875rem" font-weight=600
+                  if errorText != ""
+                    text errorText font-size="0.8125rem" color="signal.red"
+
+              column flex="1 1 280px" min-width=0 gap=16
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="appearance-card"
+                  text "Color Theme" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                  text "Switch between light, dark, or system color scheme." font-size="0.8125rem" color="text.secondary"
+                  row flex-wrap="wrap" gap=8
+                    button press=setLight testId="scheme-light"
+                      text "Light"
+                    button press=setDark testId="scheme-dark"
+                      text "Dark"
+                    button press=setSystem testId="scheme-system"
+                      text "System"
+
+                column padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="sync-preview-card"
+                  text "Cloud Sync" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                  text "Offline-first SQLite active. Supabase account sign-in and multi-device sync arrive in Phase 4." font-size="0.8125rem" color="text.secondary"
+
+component ModeDetailScreen
+  props
+    route: number
+    mode: ModeConfigItem
+    goals: GoalOption[]
+    busy: bool
+    errorText: string
+    onSaveMode: action
+    onAddTemplateBlock: action
+    onRemoveTemplateBlock: action
+    onBack: action
+  state name = mode.name
+  state shutdownText = mode.shutdownLabel
+  state sun = mode.sun
+  state mon = mode.mon
+  state tue = mode.tue
+  state wed = mode.wed
+  state thu = mode.thu
+  state fri = mode.fri
+  state sat = mode.sat
+
+  state blockTitle = ""
+  state blockCategory = "study"
+  state blockStart = "09:00"
+  state blockEnd = "10:00"
+  state blockGoalId = ""
+
+  derive weekdaysCsv = joinWeekdays(sun, mon, tue, wed, thu, fri, sat)
+
+  action editName(v: string)
+    name = v
+  action editShutdown(v: string)
+    shutdownText = v
+  action toggleSun
+    sun = not sun
+  action toggleMon
+    mon = not mon
+  action toggleTue
+    tue = not tue
+  action toggleWed
+    wed = not wed
+  action toggleThu
+    thu = not thu
+  action toggleFri
+    fri = not fri
+  action toggleSat
+    sat = not sat
+  action saveSettings
+    onSaveMode(mode.id, name, shutdownText, weekdaysCsv)
+
+  action editBlockTitle(v: string)
+    blockTitle = v
+  action pickBlockCategory(v: string)
+    blockCategory = v
+  action editBlockStart(v: string)
+    blockStart = v
+  action editBlockEnd(v: string)
+    blockEnd = v
+  action pickBlockGoal(v: string)
+    blockGoalId = v
+  action submitBlock
+    if blockTitle.trim() != ""
+      onAddTemplateBlock(mode.id, blockTitle, blockCategory, blockStart, blockEnd, blockGoalId)
+      blockTitle = ""
+  view
+    column navigationKey=`${route}` navigationScroll=`mode-detail-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=onBack aria-label="Back" testId="mode-detail-back"
+          image "symbol:back"
+        text mode.name role="heading" aria-level=2 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+      scroll id=`mode-detail-${route}` flex=1 min-height=0
+        column max-width="52rem" margin-left="auto" margin-right="auto" padding=16 gap=16
+          column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
+            text "Mode Settings" role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
+            row flex-wrap="wrap" gap=8 align-items="center"
+              input value=name input=editName placeholder="Mode name" aria-label="Mode Name" flex="2 1 12rem" min-width=0 testId="mode-name-input"
+              input value=shutdownText input=editShutdown placeholder="19:00" aria-label="Shutdown Time" width="6rem" text-align="center" testId="mode-shutdown-input"
+            text "Default Weekdays" font-size="0.8125rem" color="text.secondary"
+            row flex-wrap="wrap" gap=6
+              button press=toggleMon appearance="none" padding="6px 10px" border-radius=999 background-color=(mon ? "action.primary" : "surface.subtle") color=(mon ? "ink.on-action" : "text.primary")
+                text "Mon" font-size="0.75rem" font-weight=600
+              button press=toggleTue appearance="none" padding="6px 10px" border-radius=999 background-color=(tue ? "action.primary" : "surface.subtle") color=(tue ? "ink.on-action" : "text.primary")
+                text "Tue" font-size="0.75rem" font-weight=600
+              button press=toggleWed appearance="none" padding="6px 10px" border-radius=999 background-color=(wed ? "action.primary" : "surface.subtle") color=(wed ? "ink.on-action" : "text.primary")
+                text "Wed" font-size="0.75rem" font-weight=600
+              button press=toggleThu appearance="none" padding="6px 10px" border-radius=999 background-color=(thu ? "action.primary" : "surface.subtle") color=(thu ? "ink.on-action" : "text.primary")
+                text "Thu" font-size="0.75rem" font-weight=600
+              button press=toggleFri appearance="none" padding="6px 10px" border-radius=999 background-color=(fri ? "action.primary" : "surface.subtle") color=(fri ? "ink.on-action" : "text.primary")
+                text "Fri" font-size="0.75rem" font-weight=600
+              button press=toggleSat appearance="none" padding="6px 10px" border-radius=999 background-color=(sat ? "action.primary" : "surface.subtle") color=(sat ? "ink.on-action" : "text.primary")
+                text "Sat" font-size="0.75rem" font-weight=600
+              button press=toggleSun appearance="none" padding="6px 10px" border-radius=999 background-color=(sun ? "action.primary" : "surface.subtle") color=(sun ? "ink.on-action" : "text.primary")
+                text "Sun" font-size="0.75rem" font-weight=600
+            row
+              button press=saveSettings disabled=(busy or name.trim() == "") appearance="none" background-color=(name.trim() == "" ? "surface.subtle" : "action.primary") color=(name.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="mode-settings-save"
+                text "Save Mode Settings" font-size="0.875rem" font-weight=600
+
+          column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="mode-blocks-card"
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+              text "Template Blocks" role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
+              text `${mode.blocks.length} ${mode.blocks.length == 1 ? "block" : "blocks"}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+            if mode.blocks.length == 0
+              text "No template blocks yet. Add blocks below to preload days using this mode." font-size="0.875rem" color="text.secondary"
+            else
+              column gap=8
+                for b in mode.blocks key=b.id
+                  row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle"
+                    column flex="1 1 10rem" min-width=0 gap=2
+                      text b.title font-size="0.875rem" font-weight=600 color="text.primary"
+                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.categoryLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.categoryLabel}`) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                    button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=`Delete ${b.title}`
+                      image "symbol:delete"
+
+            column gap=8 padding-top=8 border-top-width=1 border-top-style="solid" border-top-color="border.subtle"
+              text "Add Template Block" font-size="0.875rem" font-weight=600 color="text.primary"
+              input value=blockTitle input=editBlockTitle placeholder="Block title (e.g. Light Study)" aria-label="Template Block Title" testId="tmpl-title-input"
+              row flex-wrap="wrap" gap=8 align-items="center"
+                select value=blockCategory change=pickBlockCategory aria-label="Template Block Category" testId="tmpl-category-select"
+                  option "Deep Work" value="deep_work"
+                  option "Study" value="study"
+                  option "Exercise" value="exercise"
+                  option "Rest" value="rest"
+                  option "Custom" value="custom"
+                select value=blockGoalId change=pickBlockGoal aria-label="Template Block Goal" testId="tmpl-goal-select"
+                  option "No linked goal" value=""
+                  for g in goals key=g.id
+                    option g.title value=g.id
+                input value=blockStart input=editBlockStart placeholder="09:00" aria-label="Template Start" width="5rem" text-align="center" testId="tmpl-start-input"
+                input value=blockEnd input=editBlockEnd placeholder="10:00" aria-label="Template End" width="5rem" text-align="center" testId="tmpl-end-input"
+                button press=submitBlock disabled=(busy or blockTitle.trim() == "") appearance="none" background-color=(blockTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(blockTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="tmpl-add-btn"
+                  text "Add Block" font-size="0.875rem" font-weight=600
+              if errorText != ""
+                text errorText font-size="0.8125rem" color="signal.red"
+
+component AddModeSheet
+  props
+    route: number
+    busy: bool
+    errorText: string
+    onSubmitCreate: action
+    onCancel: action
+  state name = ""
+  state shutdownText = "18:00"
+  derive invalid = busy or name.trim() == "" or shutdownText.trim() == ""
+  action editName(v: string)
+    name = v
+  action editShutdown(v: string)
+    shutdownText = v
+  action save
+    onSubmitCreate(name, shutdownText, "")
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`add-mode-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label="Cancel" testId="add-mode-cancel"
+          image "symbol:close"
+        text "New Day Mode" role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label="Save" testId="add-mode-save"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`add-mode-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=name input=editName placeholder="Mode name (e.g. Light Day)" aria-label="Mode Name" autofocus=true flex=1 min-width=0 testId="new-mode-name"
+          row
+            text "Shutdown Time"
+            input value=shutdownText input=editShutdown placeholder="18:00" aria-label="Shutdown Time" text-align="end" flex=1 min-width=0 testId="new-mode-shutdown"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="add-mode-error"

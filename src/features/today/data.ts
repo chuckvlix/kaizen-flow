@@ -14,101 +14,24 @@ import {
   updateBlockStatus,
 } from '../../db/repo.ts';
 import { isBakeStorageError, sqliteGrants, useDb } from '../../db/sqlite.ts';
-import { addDays, blockDurationMinutes, formatDateKey, formatMinute, getIsoWeekStart } from '../../domain/dates.ts';
+import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart } from '../../domain/dates.ts';
 import { getNextMilestone } from '../../domain/schedule.ts';
 import { evaluateShutdownState } from '../../domain/shutdown.ts';
-import type { BlockCategory, BlockStatus, FrictionTag } from '../../domain/types.ts';
+import type { BlockStatus } from '../../domain/types.ts';
 import type { Sources } from '../../../app.contract.d.ts';
+import {
+  CATEGORY_LABELS,
+  FRICTION_LABELS,
+  VALID_STATUSES,
+  formatBlockStatusLabel,
+  formatMinutesCompact,
+  localClockInfo,
+  normalizeCategory,
+  normalizeFrictionTag,
+  parseTimeText,
+} from '../shared/format.ts';
 
 export const todayGrants = sqliteGrants;
-
-const CATEGORY_LABELS: Record<BlockCategory, string> = {
-  deep_work: 'Deep Work',
-  study: 'Study',
-  exercise: 'Exercise',
-  rest: 'Rest',
-  custom: 'Custom',
-};
-
-const FRICTION_LABELS: Record<FrictionTag, string> = {
-  unexpected_errand: 'Errand / Emergency',
-  low_energy: 'Low Energy',
-  block_too_long: 'Block Too Long',
-  urgent_deadline: 'Urgent Deadline',
-  interruption: 'Interruption',
-  overestimated: 'Overestimated',
-};
-
-const VALID_CATEGORIES = new Set<string>(['deep_work', 'study', 'exercise', 'rest', 'custom']);
-const VALID_STATUSES = new Set<string>(['planned', 'done', 'partial', 'moved', 'skipped']);
-const VALID_FRICTIONS = new Set<string>([
-  'unexpected_errand',
-  'low_energy',
-  'block_too_long',
-  'urgent_deadline',
-  'interruption',
-  'overestimated',
-]);
-
-/** Compute local minute of day [0..1439] and YYYY-MM-DD key from epoch ms + UTC offset. */
-export function localClockInfo(
-  epochMs: number,
-  utcOffsetMinutes: number,
-): { dateKey: string; minuteOfDay: number } {
-  const safeEpoch = Number.isFinite(epochMs) ? epochMs : 0;
-  const safeOffset = Number.isFinite(utcOffsetMinutes) ? utcOffsetMinutes : 0;
-  const shifted = new Date(safeEpoch + safeOffset * 60_000);
-  return {
-    dateKey: formatDateKey(shifted),
-    minuteOfDay: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
-  };
-}
-
-/** Parse "HH:MM" into minutes since midnight [0..1440], or null if invalid. */
-export function parseTimeText(raw: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (hours === 24 && minutes === 0) return 1440;
-  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
-  return hours * 60 + minutes;
-}
-
-function formatBlockStatusLabel(
-  status: BlockStatus,
-  actualMinutes: number,
-  movedToDate: string | null,
-): string {
-  switch (status) {
-    case 'done':
-      return 'Done';
-    case 'partial':
-      return `Partial · ${actualMinutes}m`;
-    case 'moved':
-      return movedToDate ? `Moved → ${movedToDate}` : 'Moved';
-    case 'skipped':
-      return 'Skipped';
-    default:
-      return 'Planned';
-  }
-}
-
-function formatMinutesCompact(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`;
-  const hrs = Math.floor(minutes / 60);
-  const rem = minutes % 60;
-  return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
-}
-
-function normalizeFrictionTag(raw: string): FrictionTag | null {
-  const trimmed = raw.trim();
-  return VALID_FRICTIONS.has(trimmed) ? (trimmed as FrictionTag) : null;
-}
-
-function normalizeCategory(raw: string): BlockCategory {
-  return VALID_CATEGORIES.has(raw) ? (raw as BlockCategory) : 'custom';
-}
 
 function emptyTodayView(dateKey: string, currentMinute: number) {
   return {
