@@ -531,6 +531,30 @@ export async function updateBlockStatus(
   );
 }
 
+/** Reschedule an existing block's start and end minute within the same calendar date. */
+export async function rescheduleBlockTime(
+  db: DbAdapter,
+  blockId: string,
+  startMinute: number,
+  endMinute: number,
+  frictionTag: FrictionTag | null,
+  frictionNote: string,
+  nowMs: number,
+): Promise<void> {
+  if (startMinute < 0 || startMinute >= 1440 || endMinute <= startMinute || endMinute > 1440) {
+    throw new Error('End time must be after start time within the same day.');
+  }
+  const res = await db.execute(
+    `UPDATE day_blocks
+     SET start_minute = ?, end_minute = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+     WHERE id = ? AND deleted_at IS NULL`,
+    [startMinute, endMinute, frictionTag, frictionNote, nowMs, blockId],
+  );
+  if (res.changes === 0) {
+    throw new Error(`DayBlock not found: "${blockId}"`);
+  }
+}
+
 /**
  * Move a block from its current date to `targetDateKey` atomically.
  * Ensures the target day's instance exists, marks the source block `moved`,

@@ -1,4 +1,6 @@
-// Kaizen Flow: the view. app.ts answers what it asks for.
+// Kaizen Flow: Root navigation, clock, and shared feature orchestration.
+use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet, TodayView, Reply, Time from "./src/features/today/ui.contract"
+
 font "Plus Jakarta Sans"
   500 700 = "assets/fonts/PlusJakartaSans.ttf"
 
@@ -8,26 +10,203 @@ font "Inter"
 font "JetBrains Mono"
   400 500 = "assets/fonts/JetBrainsMono.ttf"
 
-shape Greeting
-  text: string
-
 routes nav
-  home "/"
+  tab today "/"
+    blockAction "/today/block/:id"
+    addBlock "/today/add"
+    shutdown "/today/shutdown"
+    switchMode "/today/mode"
+  tab goals "/goals"
+  tab kaizen "/kaizen"
+  tab modes "/modes"
 
 component KaizenFlow
-  resource greeting = greeting("Kaizen Flow") as shape Greeting
-  state liked = false
-  action like
-    liked = not liked
+  resource time = exactTime() as shape Time
+  state now = 0
+  state dayOffset = 0 persist
+  state sheetError = ""
+
+  derive shown = time.epochAtZero + now
+  derive targetMs = shown + dayOffset * 86400000
+  derive selectedDate = formatDate(targetMs, time.utcOffset, "iso")
+  derive dayLabel = formatDay(targetMs, shown, time.utcOffset, "day")
+  derive minuteTick = floor(shown / 60000)
+
+  resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick) as shape TodayView else empty()
+
+  mutation blockUpdated as shape Reply queue refreshes todayView then afterBlockUpdated
+  mutation blockRescheduled as shape Reply queue refreshes todayView then afterBlockRescheduled
+  mutation blockMoved as shape Reply queue refreshes todayView then afterBlockMoved
+  mutation blockCreated as shape Reply queue refreshes todayView then afterBlockCreated
+  mutation modeChanged as shape Reply queue refreshes todayView then afterModeChanged
+  mutation shutdownDone as shape Reply queue refreshes todayView then afterShutdownDone
+  mutation habitToggled as shape Reply queue refreshes todayView
+  mutation quickMoved as shape Reply queue refreshes todayView
+  mutation quickSkipped as shape Reply queue refreshes todayView
+
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone)
+
+  task tick mount
+    every(60000, stepClock)
+
+  action stepClock
+    now = performanceNow()
+
+  action pickTab(name: string)
+    sheetError = ""
+    nav = select(nav, name)
+
+  action follow(url: string)
+    sheetError = ""
+    nav = go(nav, url)
+
+  action back
+    sheetError = ""
+    nav = back(nav)
+
+  action prevDay
+    dayOffset = dayOffset - 1
+
+  action nextDay
+    dayOffset = dayOffset + 1
+
+  action resetDay
+    dayOffset = 0
+
+  action reloadToday
+    refresh todayView
+
+  action toggleHabit(habitId: string, completed: bool)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    send habitToggled = toggleHabit(habitId, selectedDate, completed, at)
+
+  action submitBlockStatus(blockId: string, status: string, actualMinutes: number, frictionTag: string, frictionNote: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send blockUpdated = setBlockStatus(blockId, status, actualMinutes, frictionTag, frictionNote, at)
+
+  action submitBlockReschedule(blockId: string, startText: string, endText: string, frictionTag: string, frictionNote: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send blockRescheduled = rescheduleBlock(blockId, startText, endText, frictionTag, frictionNote, at)
+
+  action submitBlockMove(blockId: string, targetDate: string, frictionTag: string, frictionNote: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send blockMoved = moveBlock(blockId, targetDate, frictionTag, frictionNote, at)
+
+  action submitBlockCreate(title: string, category: string, startText: string, endText: string, goalId: string, isOvertime: bool, frictionTag: string, frictionNote: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send blockCreated = createAdHocBlock(selectedDate, title, category, startText, endText, goalId, isOvertime, frictionTag, frictionNote, at)
+
+  action pickMode(modeId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send modeChanged = changeDayMode(selectedDate, modeId, at)
+
+  action shutdownMoveTomorrow(blockId: string, targetDate: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    send quickMoved = moveBlock(blockId, targetDate, "unexpected_errand", "", at)
+
+  action shutdownSkipBlock(blockId: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    send quickSkipped = setBlockStatus(blockId, "skipped", 0, "", "", at)
+
+  action completeShutdown
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send shutdownDone = finishShutdown(selectedDate, at)
+
+  action afterBlockUpdated
+    handleSheetReply(blockUpdated)
+
+  action afterBlockRescheduled
+    handleSheetReply(blockRescheduled)
+
+  action afterBlockMoved
+    handleSheetReply(blockMoved)
+
+  action afterBlockCreated
+    handleSheetReply(blockCreated)
+
+  action afterModeChanged
+    handleSheetReply(modeChanged)
+
+  action afterShutdownDone
+    handleSheetReply(shutdownDone)
+
+  action handleSheetReply(reply: option<Reply>)
+    match reply
+      case some(r)
+        if r.ok
+          sheetError = ""
+          nav = back(nav)
+        else
+          sheetError = r.error
+      case none
+        sheetError = "Could not save changes."
+
   view
-    main testId="root" navigationKey=`${top(nav).id}` width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter"
-      for e in stack(nav) key=e.id
-        column navigationKey=`${e.id}` navigationScroll="content" position="absolute" inset=0 display="flex" flex-direction="column"
-          header display="flex" align-items="center"
-            text "Kaizen Flow" role="heading" aria-level=1 flex=1 font-family="Plus Jakarta Sans"
-            button press=like aria-label=(liked ? "Unlike" : "Like") testId="like"
-              image (liked ? "symbol:heart-fill" : "symbol:heart")
-          scroll id="content" flex=1 min-height=0 padding=16
-            column background-color="surface.card" border-radius=20 padding=20 gap=8 border-width=1 border-style="solid" border-color="border.subtle"
-              text greeting.text testId="greeting"
-              text "08:30 — 10:00" font-family="JetBrains Mono" color="text.secondary" font-size="0.75rem"
+    main testId="root" navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter" display="flex" flex-direction="column"
+      column flex=1 min-height=0 position="relative"
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              if e.name == "today"
+                TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onReload=reloadToday)
+              else if e.name == "blockAction"
+                for b in todayView.blocks.filter(x => x.id == e.params.id) key=b.id
+                  BlockActionSheet(route=e.id, block=b, tomorrowKey=todayView.tomorrowKey, busy=anySheetBusy, errorText=sheetError, onSubmitStatus=submitBlockStatus, onSubmitReschedule=submitBlockReschedule, onSubmitMove=submitBlockMove, onCancel=back)
+              else if e.name == "addBlock"
+                AddBlockSheet(route=e.id, view=todayView, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitBlockCreate, onCancel=back)
+              else if e.name == "shutdown"
+                ShutdownSheet(route=e.id, view=todayView, busy=anySheetBusy, onMoveTomorrow=shutdownMoveTomorrow, onSkipBlock=shutdownSkipBlock, onCompleteShutdown=completeShutdown, onCancel=back)
+              else if e.name == "switchMode"
+                SwitchModeSheet(route=e.id, view=todayView, busy=anySheetBusy, onPickMode=pickMode, onCancel=back)
+              else if e.name == "goals"
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Goals" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
+                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
+                      text "Weekly Goals & Milestones" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
+                      text "Goal management and milestone checklists arrive in Phase 3. Current weekly goal progress is visible in Today’s Weekly Pulse." font-size="0.875rem" color="text.secondary"
+              else if e.name == "kaizen"
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Kaizen" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
+                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
+                      text "Weekly Kaizen Review" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
+                      text "Weekly adherence, friction breakdown, and adjustment notes arrive in Phase 3." font-size="0.875rem" color="text.secondary"
+              else if e.name == "modes"
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Modes" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+                  scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
+                    column max-width="68rem" margin-left="auto" margin-right="auto" padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
+                      text "Day Modes & Account Sync" font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
+                      text "Day Mode template editing arrives in Phase 3, and Supabase cloud sync arrives in Phase 4." font-size="0.875rem" color="text.secondary"
+      row role="tablist" testId="tabs"
+        button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
+          image "symbol:calendar"
+          text "Today"
+        button role="tab" aria-controls="panel-goals" aria-selected=(nav.tab == "goals") press=pickTab("goals") testId="tab-goals" flex=1
+          image "symbol:layers"
+          text "Goals"
+        button role="tab" aria-controls="panel-kaizen" aria-selected=(nav.tab == "kaizen") press=pickTab("kaizen") testId="tab-kaizen" flex=1
+          image "symbol:chart"
+          text "Kaizen"
+        button role="tab" aria-controls="panel-modes" aria-selected=(nav.tab == "modes") press=pickTab("modes") testId="tab-modes" flex=1
+          image "symbol:adjust"
+          text "Modes"

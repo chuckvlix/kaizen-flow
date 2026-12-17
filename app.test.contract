@@ -1,7 +1,93 @@
-test "the greeting loads"
+test "starter workday schedule and habits load on today"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
   expect tree has "root"
-  expect text "greeting" == "Hello from Kaizen Flow."
+  expect text "active-mode-name" == "Workday"
+  expect text "day-label" == "Today"
+  expect state todayView.blocks.length == 4
+  expect state todayView.blocks.0 .title == "Morning Deep Work"
+  expect state todayView.blocks.0 .nextMilestone == "Define core workflow & data model"
+  expect state todayView.habits.length == 3
+  expect state todayView.weeklyGoalPercent == 0
 
-test "the header's button likes it"
-  tap "like"
-  expect state liked == true
+test "completing a block and toggling a habit updates weekly progress"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "Morning Deep Work"
+  clock settle
+  tap "block-save"
+  clock data
+  clock settle
+  expect state todayView.blocks.0 .status == "done"
+  expect state todayView.weeklyGoalPercent == 8
+  tap "Mark Hydration (2L) done"
+  clock data
+  expect state todayView.habits.0 .completedToday == true
+  expect state todayView.habits.0 .weeklyCompleted == 1
+  reload
+  expect state todayView.blocks.0 .status == "done"
+  expect state todayView.habits.0 .completedToday == true
+
+test "partial block logs actual minutes and kaizen friction tag"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "Focused Study / Reading"
+  clock settle
+  type "block-action-select" "partial"
+  type "partial-minutes" "35"
+  type "friction-select" "low_energy"
+  tap "block-save"
+  clock data
+  clock settle
+  expect state todayView.blocks.2 .status == "partial"
+  expect state todayView.blocks.2 .actualMinutes == 35
+  expect state todayView.blocks.2 .frictionTag == "low_energy"
+
+test "moving a block to tomorrow shifts it without breaking the day"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "Strength & Cardio"
+  clock settle
+  type "block-action-select" "move"
+  type "friction-select" "unexpected_errand"
+  tap "block-save"
+  clock data
+  clock settle
+  expect state todayView.blocks.1 .status == "moved"
+  expect state todayView.blocks.1 .movedToDate == "2026-12-17"
+  tap "next-day"
+  clock data
+  expect text "day-label" == "Tomorrow"
+  expect state todayView.dateKey == "2026-12-17"
+  expect state todayView.blocks.length == 5
+
+test "past shutdown activates soft shutdown and guards overtime blocks"
+  epoch "2026-12-16T19:30:00Z"
+  time-zone "UTC"
+  clock data
+  expect tree has "shutdown-banner"
+  expect state todayView.isShutdownActive == true
+  tap "add-block"
+  clock settle
+  type "add-title" "Client Hotfix"
+  type "add-start" "20:00"
+  type "add-end" "20:45"
+  tap "add-save"
+  clock settle
+  expect tree has "confirm-overtime"
+  tap "confirm-overtime"
+  clock data
+  clock settle
+  expect state todayView.blocks.4 .title == "Client Hotfix"
+  expect state todayView.blocks.4 .isOvertime == true
+  tap "open-shutdown"
+  clock settle
+  tap "complete-shutdown"
+  clock data
+  clock settle
+  expect state todayView.isShutdownClosed == true
+  expect tree has "shutdown-closed-banner"

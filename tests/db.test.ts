@@ -9,6 +9,7 @@ import {
   getWeeklyOverview,
   listModeBlocks,
   moveBlockToDate,
+  rescheduleBlockTime,
   switchDayMode,
   toggleHabitLog,
   updateBlockStatus,
@@ -174,6 +175,26 @@ describe('SQLite schema, seeding & repository operations', () => {
         true,
       );
       expect(wednesdayAfterSwitch.blocks.some((b) => b.id === overtimeBlock.id)).toBe(true);
+
+      // Reschedule a planned block within the same day without modifying mode templates
+      const plannedWeekend = wednesdayAfterSwitch.blocks.find((b) => b.status === 'planned')!;
+      await rescheduleBlockTime(
+        adapter,
+        plannedWeekend.id,
+        15 * 60,
+        16 * 60,
+        'unexpected_errand',
+        'Shifted to afternoon',
+        4200,
+      );
+      const reschedRow = await adapter.query(
+        `SELECT start_minute, end_minute, friction_tag, sync_state FROM day_blocks WHERE id = ?`,
+        [plannedWeekend.id],
+      );
+      expect(Number(reschedRow.rows[0][0])).toBe(15 * 60);
+      expect(Number(reschedRow.rows[0][1])).toBe(16 * 60);
+      expect(String(reschedRow.rows[0][2])).toBe('unexpected_errand');
+      expect(String(reschedRow.rows[0][3])).toBe('pending');
     } finally {
       raw.close();
     }

@@ -1,8 +1,6 @@
 forma kaizen-flow
 
 theme
-  AccentColor = light-dark(#111214, #8c93a0)
-
   surface.canvas = light-dark(#f2f3f5, #0b0c0e)
   surface.card = light-dark(#ffffff, #15171a)
   surface.subtle = light-dark(#e9ebee, #1e2126)
@@ -25,5 +23,5 @@ theme
   ink.on-action = light-dark(#ffffff, #111214)  pair=action.primary
 
   // Restricted Hanko telemetry signals — never interactive
-  signal.red = light-dark(#d13426, #ee5345)  pair=surface.card
+  signal.red = light-dark(#b8281c, #ee5345)  pair=signal.red-soft
   signal.red-soft = light-dark(#fbeceb, #2c1716)

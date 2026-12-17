@@ -1,0 +1,489 @@
+use StatBar, EmptyState from "exact:content"
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+
+shape Reply
+  ok: bool
+  error: string
+
+shape ModeOption
+  id: string
+  name: string
+  shutdownLabel: string
+
+shape GoalOption
+  id: string
+  title: string
+
+shape TodayBlockItem
+  id: string
+  title: string
+  category: string
+  categoryLabel: string
+  timeRange: string
+  startText: string
+  endText: string
+  durationMinutes: number
+  status: string
+  statusLabel: string
+  actualMinutes: number
+  movedToDate: string
+  isOvertime: bool
+  frictionTag: string
+  frictionLabel: string
+  frictionNote: string
+  goalId: string
+  goalTitle: string
+  nextMilestone: string
+  hasTelemetry: bool
+
+shape TodayHabitItem
+  id: string
+  title: string
+  completedToday: bool
+  weeklyCompleted: number
+  weeklyTarget: number
+
+shape WeeklyGoalItem
+  goalId: string
+  title: string
+  area: string
+  targetUnit: string
+  earnedLabel: string
+  targetLabel: string
+  ratio: number
+  nextMilestone: string
+
+shape TodayView
+  dateKey: string
+  tomorrowKey: string
+  isCurrentDay: bool
+  modeId: string
+  modeName: string
+  shutdownMinute: number
+  shutdownLabel: string
+  currentMinute: number
+  nowLabel: string
+  isShutdownActive: bool
+  isShutdownClosed: bool
+  pendingProductiveCount: number
+  modes: ModeOption[]
+  goals: GoalOption[]
+  blocks: TodayBlockItem[]
+  habits: TodayHabitItem[]
+  weeklyGoals: WeeklyGoalItem[]
+  weeklyGoalPercent: number
+  weeklyHabitPercent: number
+  overtimeBlocks: number
+  overtimeMinutes: number
+
+fn frictionOptions(): string[] = ["", "unexpected_errand", "low_energy", "block_too_long", "urgent_deadline", "interruption", "overestimated"]
+
+fn frictionTitle(tag: string): string = tag == "unexpected_errand" ? "Errand / Emergency" : tag == "low_energy" ? "Low Energy" : tag == "block_too_long" ? "Block Too Long" : tag == "urgent_deadline" ? "Urgent Deadline" : tag == "interruption" ? "Interruption" : tag == "overestimated" ? "Overestimated" : "No Friction Tag"
+
+fn blockBg(category: string, status: string): string = status == "moved" or status == "skipped" ? "surface.subtle" : category == "deep_work" ? "surface.obsidian" : category == "exercise" ? "surface.exercise" : category == "rest" ? "surface.rest" : "surface.card"
+
+fn blockFg(category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : category == "rest" ? "text.secondary" : "text.primary"
+
+fn blockMetaFg(category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : "text.secondary"
+
+fn blockBorderColor(category: string, status: string): string = status == "moved" or status == "skipped" ? "border.subtle" : category == "rest" ? "border.dashed" : category == "study" or category == "custom" ? "border.strong" : "transparent"
+
+fn blockBorderStyle(category: string, status: string): string = category == "rest" and status != "moved" and status != "skipped" ? "dashed" : "solid"
+
+fn blockBorderWidth(category: string, status: string): number = category == "deep_work" or category == "exercise" ? 0 : 1
+
+component TodayScreen
+  props
+    route: number
+    scrollId: string
+    view: TodayView
+    dayLabel: string
+    dayOffset: number
+    loading: bool
+    failedRead: bool
+    onPrevDay: action
+    onNextDay: action
+    onResetDay: action
+    onToggleHabit: action
+    onReload: action
+  view
+    column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
+        text "Today" role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+        link href=path("switchMode") testId="mode-switch"
+          row align-items="center" gap=6 padding="6px 12px" border-radius=999 background-color="surface.subtle"
+            text view.modeName font-size="0.8125rem" font-weight=600 color="text.primary" testId="active-mode-name"
+        link href=path("addBlock") aria-label="Add Block" testId="add-block"
+          image "symbol:add"
+      scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
+        column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
+          // Date switcher strip
+          row flex-wrap="wrap" align-items="center" justify-content="space-between" gap=8 padding="12px 16px" background-color="surface.card" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle"
+            row align-items="center" gap=8 flex-wrap="wrap" min-width=0
+              button press=onPrevDay aria-label="Previous Day" testId="prev-day"
+                image "symbol:back"
+              text dayLabel font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary" testId="day-label"
+              button press=onNextDay aria-label="Next Day" testId="next-day"
+                image "symbol:forward"
+              if dayOffset != 0
+                button press=onResetDay testId="jump-today"
+                  text "Today"
+            row align-items="center" gap=12 flex-wrap="wrap"
+              if view.isCurrentDay
+                row align-items="center" gap=6 testId="now-telemetry"
+                  row width=6 height=6 border-radius=999 background-color="signal.red"
+                  text `NOW ${view.nowLabel}` font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
+              text `SHUTDOWN ${view.shutdownLabel}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId="shutdown-telemetry"
+
+          // Guided Soft Shutdown banner (non-punitive)
+          if view.isShutdownActive and not view.isShutdownClosed
+            column padding=16 gap=10 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.strong" testId="shutdown-banner"
+              row align-items="center" gap=8 flex-wrap="wrap"
+                row width=8 height=8 border-radius=999 background-color="signal.red"
+                text `Shutdown Time · ${view.shutdownLabel}` font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+              text (view.pendingProductiveCount > 0 ? `${view.pendingProductiveCount} planned ${view.pendingProductiveCount == 1 ? "block" : "blocks"} still open. Move them to tomorrow or release them so you can rest.` : "Scheduled work window is complete. Close the day to enter recovery mode.") font-size="0.875rem" color="text.secondary"
+              row
+                link href=path("shutdown") testId="open-shutdown"
+                  row padding="8px 14px" border-radius=999 background-color="action.primary"
+                    text "Review & Close Day" font-size="0.875rem" font-weight=600 color="ink.on-action"
+          else if view.isShutdownClosed
+            row align-items="center" gap=10 padding="12px 16px" background-color="surface.rest" border-radius=16 border-width=1 border-style="dashed" border-color="border.dashed" testId="shutdown-closed-banner"
+              image "symbol:moon" aria-hidden=true color="text.secondary"
+              text "Day Closed — Recovery Mode" font-size="0.875rem" font-weight=500 color="text.secondary"
+
+          if failedRead
+            EmptyState(symbol="symbol:alert", title="Unable to Load Day", message="Something went wrong reading your local schedule.")
+              button press=onReload testId="retry-today"
+                text "Try Again"
+          else
+            // Bento Grid: Schedule (left) + Weekly Pulse & Daily Habits (right)
+            row flex-wrap="wrap" align-items="flex-start" gap=16
+              column flex="2 1 340px" min-width=0 gap=16
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="schedule-card"
+                  row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text "Time Blocks" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text `${view.blocks.length} ${view.blocks.length == 1 ? "block" : "blocks"}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  if view.blocks.length == 0 and not loading
+                    EmptyState(symbol="symbol:calendar", title="No Blocks Scheduled", message="Add a block or switch your Day Mode.")
+                  else
+                    column gap=10
+                      for b in view.blocks key=b.id
+                        link href=path("blockAction", b.id) testId=`block-${b.id}`
+                          column width="100%" box-sizing="border-box" padding="14px 16px" gap=6 border-radius=16 background-color=blockBg(b.category, b.status) color=blockFg(b.category, b.status) border-width=blockBorderWidth(b.category, b.status) border-style=blockBorderStyle(b.category, b.status) border-color=blockBorderColor(b.category, b.status)
+                            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                              row align-items="center" gap=8 flex-wrap="wrap"
+                                text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.category, b.status)
+                                text b.categoryLabel font-size="0.75rem" font-weight=600 color=blockMetaFg(b.category, b.status)
+                              row align-items="center" gap=6
+                                if b.hasTelemetry
+                                  row width=6 height=6 border-radius=999 background-color="signal.red"
+                                text b.statusLabel font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.category, b.status) testId=`block-status-${b.id}`
+                            text b.title font-size="0.9375rem" font-weight=600 color=blockFg(b.category, b.status) testId=`block-title-${b.id}`
+                            if b.nextMilestone != ""
+                              text `Next: ${b.nextMilestone}` font-size="0.8125rem" color=blockMetaFg(b.category, b.status) testId=`block-milestone-${b.id}`
+                            else if b.goalTitle != ""
+                              text b.goalTitle font-size="0.8125rem" color=blockMetaFg(b.category, b.status)
+                            if b.isOvertime or b.frictionLabel != ""
+                              row align-items="center" gap=8 flex-wrap="wrap"
+                                if b.isOvertime
+                                  row align-items="center" gap=6 padding="2px 8px" border-radius=999 background-color="signal.red-soft"
+                                    row width=6 height=6 border-radius=999 background-color="signal.red"
+                                    text "OVERTIME" font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
+                                if b.frictionLabel != ""
+                                  row align-items="center" gap=6 padding="2px 8px" border-radius=999 background-color="signal.red-soft"
+                                    row width=6 height=6 border-radius=999 background-color="signal.red"
+                                    text `Friction: ${b.frictionLabel}` font-size="0.75rem" color="signal.red"
+
+              column flex="1 1 280px" min-width=0 gap=16
+                // Weekly Pulse Bento Card
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="weekly-pulse-card"
+                  row align-items="baseline" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text "Weekly Pulse" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text `${view.weeklyGoalPercent}%` font-family="Plus Jakarta Sans" font-weight=600 font-size="1.875rem" color="text.primary" font-variant-numeric="tabular-nums" testId="weekly-goal-percent"
+                  for g in view.weeklyGoals key=g.goalId
+                    StatBar(label=g.title, value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
+                  if view.overtimeBlocks > 0
+                    row align-items="center" gap=8 padding="8px 10px" border-radius=12 background-color="signal.red-soft" testId="weekly-overtime-telemetry"
+                      row width=6 height=6 border-radius=999 background-color="signal.red"
+                      text `Overtime this week: ${view.overtimeBlocks} (${view.overtimeMinutes}m)` font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
+
+                // Daily Habits Bento Card
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="habits-card"
+                  row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text "Daily Habits" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text `${view.weeklyHabitPercent}% wk` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  if view.habits.length == 0
+                    text "No habits configured yet." font-size="0.875rem" color="text.secondary"
+                  else
+                    column gap=8
+                      for h in view.habits key=h.id
+                        row align-items="center" flex-wrap="wrap" gap=10 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.card" testId=`habit-row-${h.id}`
+                          button press=onToggleHabit(h.id, not h.completedToday) aria-label=(h.completedToday ? `Mark ${h.title} incomplete` : `Mark ${h.title} done`) testId=`habit-toggle-${h.id}`
+                            image (h.completedToday ? "symbol:checkmark" : "symbol:circle")
+                          column flex="1 1 10rem" min-width=0 gap=2
+                            text h.title font-size="0.875rem" font-weight=500 color="text.primary"
+                            text `${h.weeklyCompleted}/${h.weeklyTarget} wk` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId=`habit-progress-${h.id}`
+
+component BlockActionSheet
+  props
+    route: number
+    block: TodayBlockItem
+    tomorrowKey: string
+    busy: bool
+    errorText: string
+    onSubmitStatus: action
+    onSubmitReschedule: action
+    onSubmitMove: action
+    onCancel: action
+  state actionMode = (block.status == "planned" ? "done" : block.status == "moved" ? "move" : block.status)
+  state actualText = `${block.actualMinutes > 0 ? block.actualMinutes : block.durationMinutes}`
+  state startText = block.startText
+  state endText = block.endText
+  state targetDate = (block.movedToDate != "" ? block.movedToDate : tomorrowKey)
+  state frictionTag = block.frictionTag
+  state frictionNote = block.frictionNote
+  derive parsedActual = match parseNumber(actualText) { case some(n) => round(n), case none => 0 }
+  derive invalid = busy or (actionMode == "partial" and parsedActual <= 0) or (actionMode == "reschedule" and (startText.trim() == "" or endText.trim() == "")) or (actionMode == "move" and targetDate.trim() == "")
+  action pickMode(v: string)
+    actionMode = v
+  action editActual(v: string)
+    actualText = v
+  action editStart(v: string)
+    startText = v
+  action editEnd(v: string)
+    endText = v
+  action editTargetDate(v: string)
+    targetDate = v
+  action pickFriction(v: string)
+    frictionTag = v
+  action editNote(v: string)
+    frictionNote = v
+  action save
+    if actionMode == "reschedule"
+      onSubmitReschedule(block.id, startText, endText, frictionTag, frictionNote)
+    else if actionMode == "move"
+      onSubmitMove(block.id, targetDate, frictionTag, frictionNote)
+    else
+      onSubmitStatus(block.id, actionMode, parsedActual, frictionTag, frictionNote)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`block-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label="Cancel" testId="block-cancel"
+          image "symbol:close"
+        text block.title role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.muted" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label="Save" testId="block-save"
+          image "symbol:checkmark" color=(invalid ? "text.muted" : "ink.on-action")
+      list id=`block-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            text "Scheduled"
+            text block.timeRange font-family="JetBrains Mono" color="text.secondary"
+          if block.nextMilestone != ""
+            row
+              text "Next Milestone"
+              text block.nextMilestone color="text.secondary"
+        section
+          row
+            text "Action"
+            select value=actionMode change=pickMode aria-label="Block Action" testId="block-action-select"
+              option "Mark Done" value="done"
+              option "Mark Partial" value="partial"
+              option "Reschedule Time" value="reschedule"
+              option "Move to Another Day" value="move"
+              option "Skip Block" value="skipped"
+              option "Reset to Planned" value="planned"
+          if actionMode == "partial"
+            row
+              text "Actual Minutes"
+              input value=actualText input=editActual inputmode="numeric" aria-label="Actual Minutes" text-align="end" flex=1 min-width=0 testId="partial-minutes"
+          if actionMode == "reschedule"
+            row
+              text "Start (HH:MM)"
+              input value=startText input=editStart placeholder="09:00" aria-label="Start Time" text-align="end" flex=1 min-width=0 testId="reschedule-start"
+            row
+              text "End (HH:MM)"
+              input value=endText input=editEnd placeholder="10:30" aria-label="End Time" text-align="end" flex=1 min-width=0 testId="reschedule-end"
+          if actionMode == "move"
+            row
+              text "Target Date"
+              input type="date" value=targetDate input=editTargetDate aria-label="Target Date" testId="move-target-date"
+        if actionMode != "done" and actionMode != "planned"
+          section
+            row
+              text "Kaizen Friction (Optional)"
+              select value=frictionTag change=pickFriction aria-label="Friction Reason" testId="friction-select"
+                for tag in frictionOptions() key=tag
+                  option frictionTitle(tag) value=tag
+            row
+              input value=frictionNote input=editNote placeholder="Optional note on what caused friction" aria-label="Friction Note" flex=1 min-width=0 testId="friction-note"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="block-action-error"
+
+component AddBlockSheet
+  props
+    route: number
+    view: TodayView
+    busy: bool
+    errorText: string
+    onSubmitCreate: action
+    onCancel: action
+  state title = ""
+  state category = "deep_work"
+  state startText = (view.isCurrentDay ? view.nowLabel : "09:00")
+  state endText = "20:30"
+  state goalId = ""
+  state frictionTag = ""
+  state frictionNote = ""
+  derive dialogId = `overtime-confirm-${route}`
+  derive isPastShutdown = (view.isShutdownClosed or (view.isCurrentDay and view.currentMinute >= view.shutdownMinute)) and category != "rest"
+  derive invalid = busy or title.trim() == "" or startText.trim() == "" or endText.trim() == ""
+  action editTitle(v: string)
+    title = v
+  action pickCategory(v: string)
+    category = v
+  action editStart(v: string)
+    startText = v
+  action editEnd(v: string)
+    endText = v
+  action pickGoal(v: string)
+    goalId = v
+  action pickFriction(v: string)
+    frictionTag = v
+  action editNote(v: string)
+    frictionNote = v
+  action trySave
+    if isPastShutdown
+      showModal(dialogId)
+    else
+      onSubmitCreate(title, category, startText, endText, goalId, false, frictionTag, frictionNote)
+  action confirmOvertime
+    let tag = (frictionTag == "" ? "urgent_deadline" : frictionTag)
+    onSubmitCreate(title, category, startText, endText, goalId, true, tag, frictionNote)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`add-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label="Cancel" testId="add-cancel"
+          image "symbol:close"
+        text "New Time Block" role="heading"
+        button press=trySave appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.muted" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label="Save" testId="add-save"
+          image "symbol:checkmark" color=(invalid ? "text.muted" : "ink.on-action")
+      list id=`add-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=title input=editTitle placeholder="Block title" aria-label="Block Title" autofocus=true flex=1 min-width=0 testId="add-title"
+          row
+            text "Category"
+            select value=category change=pickCategory aria-label="Category" testId="add-category"
+              option "Deep Work" value="deep_work"
+              option "Study" value="study"
+              option "Exercise" value="exercise"
+              option "Rest" value="rest"
+              option "Custom" value="custom"
+          row
+            text "Goal (Optional)"
+            select value=goalId change=pickGoal aria-label="Linked Goal" testId="add-goal"
+              option "None" value=""
+              for g in view.goals key=g.id
+                option g.title value=g.id
+        section
+          row
+            text "Start (HH:MM)"
+            input value=startText input=editStart placeholder="09:00" aria-label="Start Time" text-align="end" flex=1 min-width=0 testId="add-start"
+          row
+            text "End (HH:MM)"
+            input value=endText input=editEnd placeholder="10:00" aria-label="End Time" text-align="end" flex=1 min-width=0 testId="add-end"
+        if isPastShutdown
+          section
+            row
+              text "Past Shutdown Warning" color="signal.red" font-weight=600
+              text `Shutdown was ${view.shutdownLabel}. Saving adds logged overtime.` color="text.secondary" font-size="0.8125rem"
+            row
+              text "Overtime Reason"
+              select value=frictionTag change=pickFriction aria-label="Overtime Reason" testId="add-friction"
+                for tag in frictionOptions() key=tag
+                  option frictionTitle(tag) value=tag
+            row
+              input value=frictionNote input=editNote placeholder="Why is extra work needed today?" aria-label="Overtime Note" flex=1 min-width=0 testId="add-note"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="add-error"
+      dialog id=dialogId role="alertdialog" aria-label="Past Shutdown Time"
+        text `Recovery protects tomorrow’s focus (shutdown ${view.shutdownLabel}). Add this productive block as logged overtime anyway?`
+        button press=confirmOvertime commandfor=dialogId command="close" testId="confirm-overtime"
+          text "Add Overtime Block"
+        button commandfor=dialogId command="close" testId="cancel-overtime"
+          text "Keep Resting"
+
+component ShutdownSheet
+  props
+    route: number
+    view: TodayView
+    busy: bool
+    onMoveTomorrow: action
+    onSkipBlock: action
+    onCompleteShutdown: action
+    onCancel: action
+  derive pendingBlocks = view.blocks.filter(b => b.status == "planned" and b.category != "rest")
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`shutdown-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label="Cancel" testId="shutdown-cancel"
+          image "symbol:close"
+        text "Guided Shutdown" role="heading"
+        button press=onCompleteShutdown appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.muted" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=busy aria-label="Close Day" testId="complete-shutdown"
+          image "symbol:checkmark" color=(busy ? "text.muted" : "ink.on-action")
+      list id=`shutdown-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            text "Day Mode"
+            text `${view.modeName} · ${view.shutdownLabel}` color="text.secondary"
+          footer
+            text "Move open blocks to tomorrow or release them without guilt. Your weekly goals stay intact."
+        if pendingBlocks.length == 0
+          section
+            row
+              text "All productive blocks resolved. Ready to rest." color="text.secondary" testId="shutdown-all-clear"
+        else
+          section
+            for b in pendingBlocks key=b.id
+              column gap=8 padding-top=6 padding-bottom=6
+                row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                  text b.title font-weight=600
+                  text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                row gap=8 flex-wrap="wrap"
+                  button press=onMoveTomorrow(b.id, view.tomorrowKey) disabled=busy testId=`shutdown-move-${b.id}`
+                    text "Move to Tomorrow"
+                  button press=onSkipBlock(b.id) disabled=busy testId=`shutdown-skip-${b.id}`
+                    text "Release"
+
+component SwitchModeSheet
+  props
+    route: number
+    view: TodayView
+    busy: bool
+    onPickMode: action
+    onCancel: action
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`mode-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label="Cancel" testId="mode-cancel"
+          image "symbol:close"
+        text "Switch Day Mode" role="heading"
+      list id=`mode-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          for m in view.modes key=m.id
+            button press=onPickMode(m.id) disabled=busy testId=`pick-mode-${m.id}`
+              row align-items="center" justify-content="space-between" width="100%"
+                column gap=2 min-width=0 flex=1
+                  text m.name font-weight=600 color="text.primary"
+                  text `Shutdown ${m.shutdownLabel}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                if m.id == view.modeId
+                  image "symbol:checkmark" aria-hidden=true
+          footer
+            text "Switching replaces only unstarted planned blocks from the previous mode. Done, partial, and custom blocks stay."

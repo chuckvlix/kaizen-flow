@@ -1,9 +1,11 @@
-import type { Answer, Result, Sources } from './app.contract.d.ts';
+import type { Answer, Sources } from './app.contract.d.ts';
+import { todayGrants, todaySources } from './src/features/today/data.ts';
 
-export const grants = '';
+export const grants = [todayGrants].join('\n');
 
 const sources: Sources = {
-  greeting: ([name]): Result<'greeting'> => ({ text: `Hello from ${name}.` }),
+  ...todaySources,
 };
+
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
