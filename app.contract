@@ -3,6 +3,7 @@ use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet
 use GoalsScreen, GoalDetailScreen, GoalFormSheet, GoalsView from "./src/features/goals/ui.contract"
 use ModesScreen, ModeDetailScreen, AddModeSheet, ModesView from "./src/features/modes/ui.contract"
 use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
+use AccountAuthSheet, AccountView from "./src/features/account/ui.contract"
 
 font "Plus Jakarta Sans"
   500 700 = "assets/fonts/PlusJakartaSans.ttf"
@@ -26,6 +27,7 @@ routes nav
   tab kaizen "/kaizen"
   tab modes "/modes"
     addMode "/modes/add"
+    accountAuth "/modes/account"
     modeDetail "/modes/:id"
 
 component KaizenFlow
@@ -35,6 +37,7 @@ component KaizenFlow
   state weekOffset = 0
   state sheetError = ""
   state inlineError = ""
+  state syncError = ""
 
   derive shown = time.epochAtZero + now
   derive targetMs = shown + dayOffset * 86400000
@@ -47,38 +50,46 @@ component KaizenFlow
   resource goalsView = loadGoalsView(selectedDate, time.utcOffset, minuteTick) as shape GoalsView else empty()
   resource modesView = loadModesView() with shown as shape ModesView else empty()
   resource kaizenView = loadKaizenView(kaizenDate) with shown as shape KaizenView else empty()
+  resource accountView = loadAccountView() with shown as shape AccountView else empty()
 
   // Today mutations
-  mutation blockUpdated as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockUpdated
-  mutation blockRescheduled as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockRescheduled
-  mutation blockMoved as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockMoved
-  mutation blockCreated as shape Reply queue refreshes todayView, goalsView, kaizenView then afterBlockCreated
-  mutation modeChanged as shape Reply queue refreshes todayView, goalsView, kaizenView then afterModeChanged
-  mutation shutdownDone as shape Reply queue refreshes todayView then afterShutdownDone
-  mutation habitToggled as shape Reply queue refreshes todayView, kaizenView
-  mutation quickMoved as shape Reply queue refreshes todayView, goalsView, kaizenView
-  mutation quickSkipped as shape Reply queue refreshes todayView, goalsView, kaizenView
+  mutation blockUpdated as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView then afterBlockUpdated
+  mutation blockRescheduled as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView then afterBlockRescheduled
+  mutation blockMoved as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView then afterBlockMoved
+  mutation blockCreated as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView then afterBlockCreated
+  mutation modeChanged as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView then afterModeChanged
+  mutation shutdownDone as shape Reply queue refreshes todayView, accountView then afterShutdownDone
+  mutation habitToggled as shape Reply queue refreshes todayView, kaizenView, accountView
+  mutation quickMoved as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView
+  mutation quickSkipped as shape Reply queue refreshes todayView, goalsView, kaizenView, accountView
 
   // Goals mutations
-  mutation goalCreated as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView then afterGoalCreated
-  mutation goalEdited as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView then afterGoalEdited
-  mutation milestoneAdded as shape Reply queue refreshes goalsView, todayView then afterMilestoneAdded
-  mutation milestoneToggled as shape Reply queue refreshes goalsView, todayView then afterMilestoneToggled
-  mutation milestoneDeleted as shape Reply queue refreshes goalsView, todayView then afterMilestoneDeleted
+  mutation goalCreated as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterGoalCreated
+  mutation goalEdited as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterGoalEdited
+  mutation milestoneAdded as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneAdded
+  mutation milestoneToggled as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneToggled
+  mutation milestoneDeleted as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneDeleted
 
   // Modes & Habits mutations
-  mutation modeCreated as shape Reply queue refreshes modesView, todayView then afterModeCreated
-  mutation modeEdited as shape Reply queue refreshes modesView, todayView then afterModeEdited
-  mutation modeBlockAdded as shape Reply queue refreshes modesView then afterModeBlockAdded
-  mutation modeBlockDeleted as shape Reply queue refreshes modesView then afterModeBlockDeleted
-  mutation habitCreated as shape Reply queue refreshes modesView, todayView, kaizenView then afterHabitCreated
-  mutation habitArchived as shape Reply queue refreshes modesView, todayView, kaizenView then afterHabitArchived
+  mutation modeCreated as shape Reply queue refreshes modesView, todayView, accountView then afterModeCreated
+  mutation modeEdited as shape Reply queue refreshes modesView, todayView, accountView then afterModeEdited
+  mutation modeBlockAdded as shape Reply queue refreshes modesView, accountView then afterModeBlockAdded
+  mutation modeBlockDeleted as shape Reply queue refreshes modesView, accountView then afterModeBlockDeleted
+  mutation habitCreated as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitCreated
+  mutation habitArchived as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitArchived
 
   // Kaizen mutations
-  mutation reviewSaved as shape Reply queue refreshes kaizenView then afterInlineKaizen
+  mutation reviewSaved as shape Reply queue refreshes kaizenView, accountView then afterInlineKaizen
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(goalCreated) or pending(goalEdited) or pending(modeCreated)
+  // Account & Sync mutations
+  mutation signedIn as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedIn
+  mutation signedUp as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedUp
+  mutation syncedNow as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSyncedNow
+  mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
+
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(goalCreated) or pending(goalEdited) or pending(modeCreated) or pending(signedIn) or pending(signedUp)
   derive anyInlineBusy = pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
+  derive anySyncBusy = pending(syncedNow) or pending(signedOut)
 
   task tick mount
     every(60000, stepClock)
@@ -341,6 +352,51 @@ component KaizenFlow
       case none
         inlineError = "Could not save weekly review."
 
+  // Account & Sync actions
+  action submitSignIn(email: string, password: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send signedIn = signInAccount(email, password, at)
+
+  action submitSignUp(email: string, password: string)
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    sheetError = ""
+    send signedUp = signUpAccount(email, password, at)
+
+  action triggerSyncNow
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    syncError = ""
+    send syncedNow = syncNow(at)
+
+  action triggerSignOut
+    let at = time.epochAtZero + performanceNow()
+    now = performanceNow()
+    syncError = ""
+    send signedOut = signOutAccount(at)
+
+  action afterSignedIn
+    handleSheetReply(signedIn)
+
+  action afterSignedUp
+    handleSheetReply(signedUp)
+
+  action afterSyncedNow
+    match syncedNow
+      case some(r)
+        syncError = r.ok ? "" : r.error
+      case none
+        syncError = "Sync failed."
+
+  action afterSignedOut
+    match signedOut
+      case some(r)
+        syncError = r.ok ? "" : r.error
+      case none
+        syncError = ""
+
   view
     main testId="root" navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter" display="flex" flex-direction="column"
       column flex=1 min-height=0 position="relative"
@@ -371,12 +427,14 @@ component KaizenFlow
               else if e.name == "kaizen"
                 KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"
-                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
+                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, account=accountView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, syncBusy=anySyncBusy, errorText=inlineError, syncError=syncError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onSyncNow=triggerSyncNow, onSignOut=triggerSignOut, onReload=reloadModes)
               else if e.name == "addMode"
                 AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
+              else if e.name == "accountAuth"
+                AccountAuthSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSignIn=submitSignIn, onSignUp=submitSignUp, onCancel=back)
       row role="tablist" testId="tabs"
         button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
           image "symbol:calendar"

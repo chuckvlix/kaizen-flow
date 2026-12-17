@@ -1,5 +1,6 @@
 use EmptyState from "exact:content"
 use GoalOption from "../today/ui.contract"
+use AccountSyncCard, AccountView from "../account/ui.contract"
 
 shape ModeBlockItem
   id: string
@@ -42,12 +43,17 @@ component ModesScreen
     route: number
     scrollId: string
     view: ModesView
+    account: AccountView
     loading: bool
     failedRead: bool
     busy: bool
+    syncBusy: bool
     errorText: string
+    syncError: string
     onAddHabit: action
     onArchiveHabit: action
+    onSyncNow: action
+    onSignOut: action
     onReload: action
   state habitTitle = ""
   state habitTargetText = "5"
@@ -129,9 +135,7 @@ component ModesScreen
                     button press=setSystem testId="scheme-system"
                       text "System"
 
-                column padding=20 gap=8 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="sync-preview-card"
-                  text "Cloud Sync" role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                  text "Offline-first SQLite active. Supabase account sign-in and multi-device sync arrive in Phase 4." font-size="0.8125rem" color="text.secondary"
+                AccountSyncCard(account=account, busy=syncBusy, errorText=syncError, onSyncNow=onSyncNow, onSignOut=onSignOut)
 
 component ModeDetailScreen
   props

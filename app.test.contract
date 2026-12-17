@@ -183,3 +183,33 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   clock data
   expect state kaizenView.keepNote == "Morning Deep Work worked well"
   expect state kaizenView.adjustNote == "Shorten afternoon block"
+
+test "modes tab signs in, syncs local data, and signs out cleanly"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  answer fetch "http://127.0.0.1:54321/auth/v1/token" method POST with 200 {"access_token":"tok-1","refresh_token":"ref-1","expires_in":3600,"user":{"id":"11111111-1111-1111-1111-111111111111","email":"kaizen@example.com","is_anonymous":false}}
+  answer fetch "http://127.0.0.1:54321/rest/v1/" method POST with 201 []
+  answer fetch "http://127.0.0.1:54321/rest/v1/" method GET with 200 []
+  answer fetch "http://127.0.0.1:54321/auth/v1/logout" method POST with 200 {}
+  clock data
+  tap "tab-modes"
+  clock data
+  clock settle
+  expect text "account-mode-badge" == "Offline"
+  tap "open-account-auth"
+  clock settle
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
+  expect state accountView.signedIn == true
+  expect text "account-email-label" == "kaizen@example.com"
+  expect state accountView.pendingCount == 0
+  tap "sync-now-btn"
+  clock data
+  expect state accountView.pendingCount == 0
+  tap "sign-out-btn"
+  clock data
+  expect state accountView.signedIn == false
+  expect text "account-mode-badge" == "Offline"

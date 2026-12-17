@@ -10,6 +10,10 @@
     "name": "Kaizen Flow"
   },
   "forma": "app.forma",
+  "env": [
+    "SUPABASE_URL",
+    "SUPABASE_KEY"
+  ],
   "host": {
     "web": {}
   },
