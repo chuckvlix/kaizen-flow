@@ -1,0 +1,374 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  addDays,
+  blockDurationMinutes,
+  formatMinute,
+  getIsoWeekDates,
+  getIsoWeekStart,
+  getWeekday,
+} from '../src/domain/dates.ts';
+import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
+import {
+  createDayInstance,
+  getNextMilestone,
+  materializeDayBlocks,
+  planModeSwitch,
+  planMoveBlockToDate,
+  selectModeForDate,
+} from '../src/domain/schedule.ts';
+import { buildStarterSeed } from '../src/domain/seed.ts';
+import { evaluateShutdownState, requiresOvertimeConfirmation } from '../src/domain/shutdown.ts';
+import type { DayBlock, DayInstance, HabitLog } from '../src/domain/types.ts';
+import { computeWeeklyGoalProgress, computeWeeklyHabitProgress } from '../src/domain/weekly.ts';
+
+function seqId(): () => string {
+  let i = 0;
+  return () => `id-${++i}`;
+}
+
+describe('dates utilities', () => {
+  test('ISO week starts on Monday across weekday boundaries', () => {
+    expect(getWeekday('2026-12-16')).toBe(3); // Wednesday
+    expect(getIsoWeekStart('2026-12-16')).toBe('2026-12-14'); // Monday
+    expect(getIsoWeekStart('2026-12-20')).toBe('2026-12-14'); // Sunday stays in same ISO week
+    expect(getIsoWeekDates('2026-12-16')).toEqual([
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(formatMinute(8 * 60 + 30)).toBe('08:30');
+    expect(blockDurationMinutes(510, 630)).toBe(120);
+  });
+});
+
+describe('schedule materialization & flexible instances', () => {
+  test('selects matching weekday mode and materializes independent day blocks', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+
+    const wednesdayMode = selectModeForDate(seed.dayModes, '2026-12-16');
+    const saturdayMode = selectModeForDate(seed.dayModes, '2026-12-19');
+    expect(wednesdayMode?.name).toBe('Workday');
+    expect(saturdayMode?.name).toBe('Weekend');
+
+    const workdayBlocks = seed.modeBlocks.filter((b) => b.mode_id === wednesdayMode?.id);
+    const materialized = materializeDayBlocks(workdayBlocks, '2026-12-16', 2000, nextId);
+    expect(materialized).toHaveLength(4);
+    expect(materialized.every((b) => b.status === 'planned' && b.sync_state === 'pending')).toBe(
+      true,
+    );
+  });
+
+  test('switching mode preserves completed and custom blocks while replacing unstarted template blocks', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const workday = seed.dayModes[0];
+    const weekend = seed.dayModes[1];
+    const workdayModeBlocks = seed.modeBlocks.filter((b) => b.mode_id === workday.id);
+    const weekendModeBlocks = seed.modeBlocks.filter((b) => b.mode_id === weekend.id);
+
+    const initial = materializeDayBlocks(workdayModeBlocks, '2026-12-16', 2000, nextId);
+    initial[0].status = 'done';
+    initial[0].actual_minutes = 120;
+    const customBlock: DayBlock = {
+      ...initial[0],
+      id: nextId(),
+      source_mode_block_id: null,
+      title: 'Urgent Dentist Errand',
+      category: 'custom',
+      status: 'planned',
+      actual_minutes: 0,
+    };
+
+    const { deletedBlockIds, createdBlocks } = planModeSwitch(
+      [...initial, customBlock],
+      weekendModeBlocks,
+      '2026-12-16',
+      3000,
+      nextId,
+    );
+
+    // Only the 3 unstarted template blocks are removed; done block + custom block remain untouched.
+    expect(deletedBlockIds).toEqual([initial[1].id, initial[2].id, initial[3].id]);
+    expect(createdBlocks).toHaveLength(weekendModeBlocks.length);
+  });
+
+  test('moving a block to tomorrow preserves its duration and never modifies mode templates', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const templateCount = seed.modeBlocks.length;
+    const workdayBlocks = seed.modeBlocks.filter((b) => b.mode_id === seed.dayModes[0].id);
+    const todayBlocks = materializeDayBlocks(workdayBlocks, '2026-12-16', 2000, nextId);
+
+    const exerciseBlock = todayBlocks.find((b) => b.category === 'exercise')!;
+    const { updatedSource, createdTarget } = planMoveBlockToDate(
+      exerciseBlock,
+      '2026-12-17',
+      'unexpected_errand',
+      'Had to pick up package',
+      3000,
+      nextId,
+    );
+
+    expect(updatedSource.status).toBe('moved');
+    expect(updatedSource.moved_to_date).toBe('2026-12-17');
+    expect(updatedSource.friction_tag).toBe('unexpected_errand');
+    expect(createdTarget.date_key).toBe('2026-12-17');
+    expect(createdTarget.status).toBe('planned');
+    expect(createdTarget.source_mode_block_id).toBeNull();
+    expect(createdTarget.goal_id).toBe(exerciseBlock.goal_id);
+    expect(blockDurationMinutes(createdTarget.start_minute, createdTarget.end_minute)).toBe(60);
+    expect(seed.modeBlocks).toHaveLength(templateCount);
+  });
+});
+
+describe('weekly goals, habits, shutdown & kaizen', () => {
+  test('computes hybrid weekly goal progress (minutes, partial minutes, sessions, next milestone)', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const [mvpGoal, readingGoal, exerciseGoal] = seed.goals;
+
+    // Complete first milestone on MVP goal
+    seed.goalMilestones[0].completed_at = 5000;
+    expect(getNextMilestone(seed.goalMilestones, mvpGoal.id)?.title).toBe(
+      'Build first working prototype',
+    );
+
+    const weekBlocks: DayBlock[] = [
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-14',
+        source_mode_block_id: null,
+        goal_id: mvpGoal.id,
+        title: 'Deep Work',
+        category: 'deep_work',
+        start_minute: 510,
+        end_minute: 630,
+        status: 'done',
+        actual_minutes: 120,
+        moved_to_date: null,
+        is_overtime: false,
+        friction_tag: null,
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-15',
+        source_mode_block_id: null,
+        goal_id: mvpGoal.id,
+        title: 'Deep Work',
+        category: 'deep_work',
+        start_minute: 510,
+        end_minute: 630,
+        status: 'partial',
+        actual_minutes: 60,
+        moved_to_date: null,
+        is_overtime: false,
+        friction_tag: 'interruption',
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-15',
+        source_mode_block_id: null,
+        goal_id: readingGoal.id,
+        title: 'Reading',
+        category: 'study',
+        start_minute: 960,
+        end_minute: 1020,
+        status: 'skipped',
+        actual_minutes: 0,
+        moved_to_date: null,
+        is_overtime: false,
+        friction_tag: 'low_energy',
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-16',
+        source_mode_block_id: null,
+        goal_id: exerciseGoal.id,
+        title: 'Workout',
+        category: 'exercise',
+        start_minute: 750,
+        end_minute: 810,
+        status: 'done',
+        actual_minutes: 60,
+        moved_to_date: null,
+        is_overtime: false,
+        friction_tag: null,
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+    ];
+
+    const progress = computeWeeklyGoalProgress(seed.goals, seed.goalMilestones, weekBlocks);
+    const mvpProg = progress.find((p) => p.goal_id === mvpGoal.id)!;
+    const readProg = progress.find((p) => p.goal_id === readingGoal.id)!;
+    const exProg = progress.find((p) => p.goal_id === exerciseGoal.id)!;
+
+    expect(mvpProg.earned).toBe(180);
+    expect(mvpProg.partial_count).toBe(1);
+    expect(mvpProg.next_milestone_title).toBe('Build first working prototype');
+    expect(readProg.earned).toBe(0);
+    expect(readProg.next_milestone_title).toBeNull();
+    expect(exProg.earned).toBe(1);
+    expect(exProg.ratio).toBe(0.25);
+
+    const habitLogs: HabitLog[] = [
+      {
+        id: nextId(),
+        user_id: null,
+        habit_id: seed.habits[0].id,
+        date_key: '2026-12-14',
+        completed: true,
+        updated_at: 1000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        habit_id: seed.habits[0].id,
+        date_key: '2026-12-15',
+        completed: true,
+        updated_at: 1000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+    ];
+    const habitProg = computeWeeklyHabitProgress(seed.habits, habitLogs);
+    expect(habitProg[0].completed_days).toBe(2);
+  });
+
+  test('evaluates guided soft shutdown & overtime warning while excluding rest blocks', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const workday = seed.dayModes[0];
+    const instance: DayInstance = createDayInstance('2026-12-16', workday, 1000, nextId);
+    const blocks = materializeDayBlocks(
+      seed.modeBlocks.filter((b) => b.mode_id === workday.id),
+      '2026-12-16',
+      1000,
+      nextId,
+    );
+
+    const beforeShutdown = evaluateShutdownState(instance, blocks, 18 * 60 + 30);
+    expect(beforeShutdown.is_shutdown_active).toBe(false);
+    expect(requiresOvertimeConfirmation(instance, 18 * 60 + 30, 'deep_work')).toBe(false);
+
+    const afterShutdown = evaluateShutdownState(instance, blocks, 19 * 60 + 5);
+    expect(afterShutdown.is_shutdown_active).toBe(true);
+    // Only productive planned blocks appear (rest block is excluded)
+    expect(afterShutdown.pending_productive_blocks.every((b) => b.category !== 'rest')).toBe(true);
+    expect(afterShutdown.pending_productive_blocks).toHaveLength(3);
+
+    expect(requiresOvertimeConfirmation(instance, 19 * 60 + 5, 'deep_work')).toBe(true);
+    expect(requiresOvertimeConfirmation(instance, 19 * 60 + 5, 'rest')).toBe(false);
+  });
+
+  test('computes weekly Kaizen summary with overtime and sorted friction tags', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const weekBlocks: DayBlock[] = [
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-16',
+        source_mode_block_id: null,
+        goal_id: seed.goals[0].id,
+        title: 'Release hotfix',
+        category: 'deep_work',
+        start_minute: 1170,
+        end_minute: 1230,
+        status: 'done',
+        actual_minutes: 60,
+        moved_to_date: null,
+        is_overtime: true,
+        friction_tag: 'urgent_deadline',
+        friction_note: 'Client release',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-16',
+        source_mode_block_id: null,
+        goal_id: seed.goals[1].id,
+        title: 'Reading',
+        category: 'study',
+        start_minute: 960,
+        end_minute: 1020,
+        status: 'moved',
+        actual_minutes: 0,
+        moved_to_date: '2026-12-17',
+        is_overtime: false,
+        friction_tag: 'urgent_deadline',
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+      {
+        id: nextId(),
+        user_id: null,
+        date_key: '2026-12-15',
+        source_mode_block_id: null,
+        goal_id: seed.goals[1].id,
+        title: 'Reading',
+        category: 'study',
+        start_minute: 960,
+        end_minute: 1020,
+        status: 'partial',
+        actual_minutes: 25,
+        moved_to_date: null,
+        is_overtime: false,
+        friction_tag: 'low_energy',
+        friction_note: '',
+        updated_at: 2000,
+        deleted_at: null,
+        sync_state: 'pending',
+      },
+    ];
+
+    const summary = computeWeeklyKaizenSummary(
+      '2026-12-14',
+      seed.goals,
+      seed.goalMilestones,
+      seed.habits,
+      weekBlocks,
+      [],
+    );
+
+    expect(summary.overtime_blocks).toBe(1);
+    expect(summary.overtime_minutes).toBe(60);
+    expect(summary.moved_blocks).toBe(1);
+    expect(summary.partial_blocks).toBe(1);
+    expect(summary.friction_stats).toEqual([
+      { tag: 'urgent_deadline', count: 2 },
+      { tag: 'low_energy', count: 1 },
+    ]);
+  });
+});

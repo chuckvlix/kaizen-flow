@@ -1,0 +1,29 @@
+forma kaizen-flow
+
+theme
+  AccentColor = light-dark(#111214, #8c93a0)
+
+  surface.canvas = light-dark(#f2f3f5, #0b0c0e)
+  surface.card = light-dark(#ffffff, #15171a)
+  surface.subtle = light-dark(#e9ebee, #1e2126)
+  surface.obsidian = light-dark(#111214, #f2f3f5)
+  surface.exercise = light-dark(#2b2e35, #242830)
+  surface.rest = light-dark(#f6f7f9, #111317)
+
+  border.subtle = light-dark(#e2e5e9, #262a31)
+  border.dashed = light-dark(#c6cbd3, #353a44)
+  border.strong = light-dark(#111214, #e7e9ea)
+
+  text.primary = light-dark(#111214, #f2f3f5)  pair=surface.card
+  text.secondary = light-dark(#5e626a, #9ba1ad)  pair=surface.card
+  text.muted = light-dark(#9499a3, #686e7a)
+  text.on-obsidian = light-dark(#ffffff, #111214)  pair=surface.obsidian
+  text.on-exercise = #ffffff  scheme=fixed
+
+  action.primary = light-dark(#111214, #f2f3f5)
+  action.primary-hover = light-dark(#26282d, #e2e5e9)
+  ink.on-action = light-dark(#ffffff, #111214)  pair=action.primary
+
+  // Restricted Hanko telemetry signals — never interactive
+  signal.red = light-dark(#d13426, #ee5345)  pair=surface.card
+  signal.red-soft = light-dark(#fbeceb, #2c1716)

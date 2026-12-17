@@ -1,6 +1,13 @@
-// Kaizen Flow: the view. app.ts answers what it asks for. Colours, fonts,
-// sizes and the safe area are left unsaid, so each platform supplies its own:
-// the header is the navigation bar, its heading the title, its button a bar item.
+// Kaizen Flow: the view. app.ts answers what it asks for.
+font "Plus Jakarta Sans"
+  500 700 = "assets/fonts/PlusJakartaSans.ttf"
+
+font "Inter"
+  400 600 = "assets/fonts/Inter.ttf"
+
+font "JetBrains Mono"
+  400 500 = "assets/fonts/JetBrainsMono.ttf"
+
 shape Greeting
   text: string
 
@@ -13,12 +20,14 @@ component KaizenFlow
   action like
     liked = not liked
   view
-    main testId="root" navigationKey=`${top(nav).id}` width="100%" height="100%"
+    main testId="root" navigationKey=`${top(nav).id}` width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter"
       for e in stack(nav) key=e.id
         column navigationKey=`${e.id}` navigationScroll="content" position="absolute" inset=0 display="flex" flex-direction="column"
           header display="flex" align-items="center"
-            text "Kaizen Flow" role="heading" aria-level=1 flex=1
+            text "Kaizen Flow" role="heading" aria-level=1 flex=1 font-family="Plus Jakarta Sans"
             button press=like aria-label=(liked ? "Unlike" : "Like") testId="like"
               image (liked ? "symbol:heart-fill" : "symbol:heart")
           scroll id="content" flex=1 min-height=0 padding=16
-            text greeting.text testId="greeting"
+            column background-color="surface.card" border-radius=20 padding=20 gap=8 border-width=1 border-style="solid" border-color="border.subtle"
+              text greeting.text testId="greeting"
+              text "08:30 — 10:00" font-family="JetBrains Mono" color="text.secondary" font-size="0.75rem"

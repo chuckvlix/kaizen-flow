@@ -2,13 +2,14 @@
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "name": "Kaizen Flow",
   "short_name": "Kaizen Flow",
-  "id": "com.example.kaizen-flow-b23c27",
+  "id": "com.chuckvlix.kaizenflow",
   "start_url": "/",
   "display": "standalone",
   "app": {
-    "id": "com.example.kaizen-flow-b23c27",
+    "id": "com.chuckvlix.kaizenflow",
     "name": "Kaizen Flow"
   },
+  "forma": "app.forma",
   "host": {
     "web": {}
   },
