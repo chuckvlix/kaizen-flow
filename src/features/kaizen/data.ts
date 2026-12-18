@@ -7,7 +7,11 @@ import {
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { addDays, getIsoWeekStart } from '../../domain/dates.ts';
-import { FRICTION_LABELS, formatMinutesCompact } from '../shared/format.ts';
+import {
+  formatGoalTargetLabel,
+  formatMinutesCompact,
+  frictionLabel,
+} from '../shared/format.ts';
 
 function emptyKaizenView(weekStartKey: string) {
   return {
@@ -30,7 +34,7 @@ function emptyKaizenView(weekStartKey: string) {
 }
 
 export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'> = {
-  loadKaizenView: async ([weekDateKey, nowMs], _store, storage) => {
+  loadKaizenView: async ([weekDateKey, locale, nowMs], _store, storage) => {
     const weekStartKey = getIsoWeekStart(weekDateKey || '2026-12-14');
     const weekEndKey = addDays(weekStartKey, 6);
 
@@ -61,10 +65,7 @@ export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'>
             targetUnit: g.target_unit,
             earnedLabel:
               g.target_unit === 'minutes' ? formatMinutesCompact(g.earned) : `${g.earned}`,
-            targetLabel:
-              g.target_unit === 'minutes'
-                ? formatMinutesCompact(g.weekly_target)
-                : `${g.weekly_target} sess`,
+            targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
             ratio: g.ratio,
             nextMilestone: g.next_milestone_title ?? '',
           })),
@@ -77,7 +78,7 @@ export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'>
           })),
           frictions: summary.friction_stats.map((f) => ({
             tag: f.tag,
-            label: FRICTION_LABELS[f.tag],
+            label: frictionLabel(f.tag, locale),
             count: f.count,
             ratio: totalFrictions > 0 ? f.count / totalFrictions : 0,
           })),

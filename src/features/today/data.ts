@@ -20,11 +20,13 @@ import { evaluateShutdownState } from '../../domain/shutdown.ts';
 import type { BlockStatus } from '../../domain/types.ts';
 import type { Sources } from '../../../app.contract.d.ts';
 import {
-  CATEGORY_LABELS,
-  FRICTION_LABELS,
   VALID_STATUSES,
+  categoryLabel,
   formatBlockStatusLabel,
+  formatGoalTargetLabel,
   formatMinutesCompact,
+  frictionLabel,
+  isSpanishLocale,
   localClockInfo,
   normalizeCategory,
   normalizeFrictionTag,
@@ -70,10 +72,11 @@ export const todaySources: Pick<
   | 'toggleHabit'
   | 'finishShutdown'
 > = {
-  loadTodayView: async ([dateKey, utcOffsetMinutes, minuteTick], _store, storage) => {
+  loadTodayView: async ([dateKey, utcOffsetMinutes, minuteTick, locale], _store, storage) => {
     const epochMs = minuteTick * 60_000;
     const clock = localClockInfo(epochMs, utcOffsetMinutes);
     const activeDate = dateKey || clock.dateKey;
+    const es = isSpanishLocale(locale);
 
     try {
       return await useDb(storage, async (db) => {
@@ -99,7 +102,7 @@ export const todaySources: Pick<
           tomorrowKey: addDays(activeDate, 1),
           isCurrentDay,
           modeId: schedule.instance.mode_id ?? '',
-          modeName: activeMode?.name ?? 'Custom Day',
+          modeName: activeMode?.name ?? (es ? 'Día personalizado' : 'Custom Day'),
           shutdownMinute: shutdown.shutdown_minute,
           shutdownLabel: formatMinute(shutdown.shutdown_minute),
           currentMinute: clock.minuteOfDay,
@@ -127,18 +130,18 @@ export const todaySources: Pick<
               id: b.id,
               title: b.title,
               category: b.category,
-              categoryLabel: CATEGORY_LABELS[b.category],
+              categoryLabel: categoryLabel(b.category, locale),
               timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
               startText: formatMinute(b.start_minute),
               endText: formatMinute(b.end_minute),
               durationMinutes: blockDurationMinutes(b.start_minute, b.end_minute),
               status: b.status,
-              statusLabel: formatBlockStatusLabel(b.status, b.actual_minutes, b.moved_to_date),
+              statusLabel: formatBlockStatusLabel(b.status, b.actual_minutes, b.moved_to_date, locale),
               actualMinutes: b.actual_minutes,
               movedToDate: b.moved_to_date ?? '',
               isOvertime: b.is_overtime,
               frictionTag,
-              frictionLabel: b.friction_tag ? FRICTION_LABELS[b.friction_tag] : '',
+              frictionLabel: b.friction_tag ? frictionLabel(b.friction_tag, locale) : '',
               frictionNote: b.friction_note,
               goalId: b.goal_id ?? '',
               goalTitle: goal?.title ?? '',
@@ -168,10 +171,7 @@ export const todaySources: Pick<
               g.target_unit === 'minutes'
                 ? formatMinutesCompact(g.earned)
                 : `${g.earned}`,
-            targetLabel:
-              g.target_unit === 'minutes'
-                ? formatMinutesCompact(g.weekly_target)
-                : `${g.weekly_target} sess`,
+            targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
             ratio: g.ratio,
             nextMilestone: g.next_milestone_title ?? '',
           })),

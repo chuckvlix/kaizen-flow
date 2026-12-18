@@ -213,3 +213,48 @@ test "modes tab signs in, syncs local data, and signs out cleanly"
   clock data
   expect state accountView.signedIn == false
   expect text "account-mode-badge" == "Offline"
+
+test "theme toggles between dark and light and persists across reload"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  expect state schemeChoice == "system"
+  tap "toggle-theme"
+  clock settle
+  expect state schemeChoice == "dark"
+  reload
+  expect state schemeChoice == "dark"
+  tap "toggle-theme"
+  clock settle
+  expect state schemeChoice == "light"
+  tap "tab-modes"
+  clock data
+  clock settle
+  tap "scheme-dark"
+  clock settle
+  expect state schemeChoice == "dark"
+
+test "language switches between English and Spanish and persists across reload"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  expect text "toggle-lang" == "EN"
+  expect text "tab-today" == "Today"
+  tap "toggle-lang"
+  clock data
+  clock settle
+  expect text "toggle-lang" == "ES"
+  expect text "tab-today" == "Hoy"
+  expect text "tab-goals" == "Metas"
+  expect text "tab-modes" == "Modos"
+  expect state todayView.blocks.0 .statusLabel == "Pendiente"
+  reload
+  clock data
+  expect text "tab-today" == "Hoy"
+  tap "tab-modes"
+  clock data
+  clock settle
+  tap "lang-en"
+  clock data
+  clock settle
+  expect text "tab-today" == "Today"

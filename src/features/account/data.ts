@@ -16,29 +16,44 @@ import {
   getSyncMeta,
   syncWithCloud,
 } from '../../sync/engine.ts';
+import { isSpanishLocale } from '../shared/format.ts';
 
 export const accountGrants = supabaseGrants;
 
-function formatPendingLabel(signedIn: boolean, pendingCount: number, lastSyncedAt: number): string {
+function formatPendingLabel(
+  signedIn: boolean,
+  pendingCount: number,
+  lastSyncedAt: number,
+  locale = 'en',
+): string {
+  const es = isSpanishLocale(locale);
   if (!signedIn) {
-    return pendingCount > 0
-      ? `Offline mode · ${pendingCount} local ${pendingCount === 1 ? 'item' : 'items'} ready to sync`
-      : 'Offline mode · SQLite active';
+    if (pendingCount > 0) {
+      return es
+        ? `Modo sin conexión · ${pendingCount} ${pendingCount === 1 ? 'cambio pendiente' : 'cambios pendientes'}`
+        : `Offline mode · ${pendingCount} local ${pendingCount === 1 ? 'item' : 'items'} ready to sync`;
+    }
+    return es ? 'Modo sin conexión · SQLite activo' : 'Offline mode · SQLite active';
   }
   if (pendingCount > 0) {
-    return `${pendingCount} pending ${pendingCount === 1 ? 'change' : 'changes'}`;
+    return es
+      ? `${pendingCount} ${pendingCount === 1 ? 'cambio pendiente' : 'cambios pendientes'}`
+      : `${pendingCount} pending ${pendingCount === 1 ? 'change' : 'changes'}`;
   }
-  return lastSyncedAt > 0 ? 'All changes synced' : 'Connected · Ready to sync';
+  if (lastSyncedAt > 0) {
+    return es ? 'Todo sincronizado' : 'All changes synced';
+  }
+  return es ? 'Conectado · Listo para sincronizar' : 'Connected · Ready to sync';
 }
 
-function emptyAccountView(signedIn: boolean, userId: string, email: string) {
+function emptyAccountView(signedIn: boolean, userId: string, email: string, locale = 'en') {
   return {
     signedIn,
     userId,
     email,
     pendingCount: 0,
     lastSyncedAt: 0,
-    statusLabel: formatPendingLabel(signedIn, 0, 0),
+    statusLabel: formatPendingLabel(signedIn, 0, 0, locale),
   };
 }
 
@@ -56,7 +71,7 @@ export const accountSources: Pick<
   Sources,
   'loadAccountView' | 'signInAccount' | 'signUpAccount' | 'syncNow' | 'signOutAccount'
 > = {
-  loadAccountView: async ([nowMs], store, storage) => {
+  loadAccountView: async ([locale, nowMs], store, storage) => {
     const s = getStoredSession(store);
     const signedIn = s !== null;
     const userId = s?.user.id ?? '';
@@ -76,12 +91,12 @@ export const accountSources: Pick<
           email,
           pendingCount,
           lastSyncedAt,
-          statusLabel: formatPendingLabel(signedIn, pendingCount, lastSyncedAt),
+          statusLabel: formatPendingLabel(signedIn, pendingCount, lastSyncedAt, locale),
         };
       });
     } catch (err) {
       if (isBakeStorageError(err)) {
-        return emptyAccountView(signedIn, userId, email);
+        return emptyAccountView(signedIn, userId, email, locale);
       }
       throw err;
     }

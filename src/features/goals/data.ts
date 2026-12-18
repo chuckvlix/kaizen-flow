@@ -13,7 +13,8 @@ import {
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { getIsoWeekStart } from '../../domain/dates.ts';
 import {
-  AREA_LABELS,
+  areaLabel,
+  formatGoalTargetLabel,
   formatMinutesCompact,
   localClockInfo,
   normalizeGoalArea,
@@ -36,7 +37,7 @@ export const goalsSources: Pick<
   | 'toggleMilestoneItem'
   | 'removeMilestoneItem'
 > = {
-  loadGoalsView: async ([dateKey, utcOffsetMinutes, minuteTick], _store, storage) => {
+  loadGoalsView: async ([dateKey, utcOffsetMinutes, minuteTick, locale], _store, storage) => {
     const epochMs = minuteTick * 60_000;
     const clock = localClockInfo(epochMs, utcOffsetMinutes);
     const activeDate = dateKey || clock.dateKey;
@@ -67,7 +68,7 @@ export const goalsSources: Pick<
                 id: g.id,
                 title: g.title,
                 area: g.area,
-                areaLabel: AREA_LABELS[g.area],
+                areaLabel: areaLabel(g.area, locale),
                 targetUnit: g.target_unit,
                 weeklyTarget: g.weekly_target,
                 earned: prog?.earned ?? 0,
@@ -75,10 +76,7 @@ export const goalsSources: Pick<
                   g.target_unit === 'minutes'
                     ? formatMinutesCompact(prog?.earned ?? 0)
                     : `${prog?.earned ?? 0}`,
-                targetLabel:
-                  g.target_unit === 'minutes'
-                    ? formatMinutesCompact(g.weekly_target)
-                    : `${g.weekly_target} sess`,
+                targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
                 partialCount: prog?.partial_count ?? 0,
                 ratio: prog?.ratio ?? 0,
                 hasMilestones: g.has_milestones,

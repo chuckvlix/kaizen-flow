@@ -15,7 +15,7 @@ import {
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
 import {
-  CATEGORY_LABELS,
+  categoryLabel,
   formatWeekdaysLabel,
   normalizeCategory,
   parseTimeText,
@@ -40,7 +40,7 @@ export const modesSources: Pick<
   | 'createHabitItem'
   | 'removeHabitItem'
 > = {
-  loadModesView: async ([nowMs], _store, storage) => {
+  loadModesView: async ([locale, nowMs], _store, storage) => {
     try {
       return await useDb(storage, async (db) => {
         await ensureSeeded(db, nowMs);
@@ -62,7 +62,7 @@ export const modesSources: Pick<
               shutdownMinute: m.shutdown_minute,
               shutdownLabel: formatMinute(m.shutdown_minute),
               weekdaysCsv: m.weekdays.join(','),
-              weekdaysLabel: formatWeekdaysLabel(m.weekdays),
+              weekdaysLabel: formatWeekdaysLabel(m.weekdays, locale),
               sun: m.weekdays.includes(0),
               mon: m.weekdays.includes(1),
               tue: m.weekdays.includes(2),
@@ -74,7 +74,7 @@ export const modesSources: Pick<
                 id: b.id,
                 title: b.title,
                 category: b.category,
-                categoryLabel: CATEGORY_LABELS[b.category],
+                categoryLabel: categoryLabel(b.category, locale),
                 timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
                 goalTitle: b.goal_id ? (goalTitleById.get(b.goal_id) ?? '') : '',
               })),

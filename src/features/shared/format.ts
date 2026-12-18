@@ -15,10 +15,25 @@ export const CATEGORY_LABELS: Record<BlockCategory, string> = {
   custom: 'Custom',
 };
 
+const CATEGORY_LABELS_ES: Record<BlockCategory, string> = {
+  deep_work: 'Enfoque profundo',
+  study: 'Estudio',
+  exercise: 'Ejercicio',
+  rest: 'Descanso',
+  custom: 'Personalizado',
+};
+
 export const AREA_LABELS: Record<GoalArea, string> = {
   study: 'Study',
   work: 'Work',
   exercise: 'Exercise',
+  personal: 'Personal',
+};
+
+const AREA_LABELS_ES: Record<GoalArea, string> = {
+  study: 'Estudio',
+  work: 'Trabajo',
+  exercise: 'Ejercicio',
   personal: 'Personal',
 };
 
@@ -29,6 +44,15 @@ export const FRICTION_LABELS: Record<FrictionTag, string> = {
   urgent_deadline: 'Urgent Deadline',
   interruption: 'Interruption',
   overestimated: 'Overestimated',
+};
+
+const FRICTION_LABELS_ES: Record<FrictionTag, string> = {
+  unexpected_errand: 'Trámite o imprevisto',
+  low_energy: 'Baja energía',
+  block_too_long: 'Bloque muy largo',
+  urgent_deadline: 'Entrega urgente',
+  interruption: 'Interrupción',
+  overestimated: 'Mal estimado',
 };
 
 export const VALID_CATEGORIES = new Set<string>(['deep_work', 'study', 'exercise', 'rest', 'custom']);
@@ -44,7 +68,33 @@ export const VALID_FRICTIONS = new Set<string>([
   'overestimated',
 ]);
 
-const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_SHORT_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_SHORT_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+export function isSpanishLocale(locale: string): boolean {
+  return locale.trim().toLowerCase().startsWith('es');
+}
+
+export function categoryLabel(category: BlockCategory, locale = 'en'): string {
+  return isSpanishLocale(locale) ? CATEGORY_LABELS_ES[category] : CATEGORY_LABELS[category];
+}
+
+export function areaLabel(area: GoalArea, locale = 'en'): string {
+  return isSpanishLocale(locale) ? AREA_LABELS_ES[area] : AREA_LABELS[area];
+}
+
+export function frictionLabel(tag: FrictionTag, locale = 'en'): string {
+  return isSpanishLocale(locale) ? FRICTION_LABELS_ES[tag] : FRICTION_LABELS[tag];
+}
+
+export function formatGoalTargetLabel(
+  unit: GoalTargetUnit,
+  target: number,
+  locale = 'en',
+): string {
+  if (unit === 'minutes') return formatMinutesCompact(target);
+  return isSpanishLocale(locale) ? `${target} ses.` : `${target} sess`;
+}
 
 /** Compute local minute of day [0..1439] and YYYY-MM-DD key from epoch ms + UTC offset. */
 export function localClockInfo(
@@ -82,18 +132,26 @@ export function formatBlockStatusLabel(
   status: BlockStatus,
   actualMinutes: number,
   movedToDate: string | null,
+  locale = 'en',
 ): string {
+  const es = isSpanishLocale(locale);
   switch (status) {
     case 'done':
-      return 'Done';
+      return es ? 'Hecho' : 'Done';
     case 'partial':
-      return `Partial · ${actualMinutes}m`;
+      return es ? `Parcial · ${actualMinutes}m` : `Partial · ${actualMinutes}m`;
     case 'moved':
-      return movedToDate ? `Moved → ${movedToDate}` : 'Moved';
+      return movedToDate
+        ? es
+          ? `Movido → ${movedToDate}`
+          : `Moved → ${movedToDate}`
+        : es
+          ? 'Movido'
+          : 'Moved';
     case 'skipped':
-      return 'Skipped';
+      return es ? 'Saltado' : 'Skipped';
     default:
-      return 'Planned';
+      return es ? 'Pendiente' : 'Planned';
   }
 }
 
@@ -114,11 +172,13 @@ export function normalizeGoalUnit(raw: string): GoalTargetUnit {
   return VALID_UNITS.has(raw) ? (raw as GoalTargetUnit) : 'minutes';
 }
 
-export function formatWeekdaysLabel(weekdays: number[]): string {
+export function formatWeekdaysLabel(weekdays: number[], locale = 'en'): string {
+  const es = isSpanishLocale(locale);
   const sorted = Array.from(new Set(weekdays.filter((w) => w >= 0 && w <= 6))).sort((a, b) => a - b);
-  if (sorted.length === 0) return 'Manual only';
-  if (sorted.length === 7) return 'Every day';
-  if (sorted.join(',') === '1,2,3,4,5') return 'Mon–Fri';
-  if (sorted.join(',') === '0,6') return 'Sat–Sun';
-  return sorted.map((w) => WEEKDAY_SHORT[w]).join(', ');
+  if (sorted.length === 0) return es ? 'Solo manual' : 'Manual only';
+  if (sorted.length === 7) return es ? 'Todos los días' : 'Every day';
+  if (sorted.join(',') === '1,2,3,4,5') return es ? 'Lun–Vie' : 'Mon–Fri';
+  if (sorted.join(',') === '0,6') return es ? 'Sáb–Dom' : 'Sat–Sun';
+  const names = es ? WEEKDAY_SHORT_ES : WEEKDAY_SHORT_EN;
+  return sorted.map((w) => names[w]).join(', ');
 }
