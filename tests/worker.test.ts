@@ -35,6 +35,16 @@ describe('Cloudflare Worker fetch & keepalive cron', () => {
     expect(body.service).toBe('kaizen-flow');
     expect(assetRequests).toHaveLength(0);
 
+    const headRes = await worker.fetch(
+      new Request('https://kaizen.example.com/health', { method: 'HEAD' }),
+      env,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Cache-Control')).toBe('no-store');
+    expect(headRes.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(await headRes.text()).toBe('');
+    expect(assetRequests).toHaveLength(0);
+
     const spaRes = await worker.fetch(new Request('https://kaizen.example.com/goals'), env);
     expect(spaRes.status).toBe(200);
     expect(await spaRes.text()).toBe('asset-ok');

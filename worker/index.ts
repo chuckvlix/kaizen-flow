@@ -86,21 +86,22 @@ export async function runSupabaseKeepalive(
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === 'GET' && url.pathname === '/health') {
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          service: 'kaizen-flow',
-          timestamp: new Date().toISOString(),
-        }),
-        {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-          },
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/health') {
+      const body =
+        request.method === 'HEAD'
+          ? null
+          : JSON.stringify({
+              ok: true,
+              service: 'kaizen-flow',
+              timestamp: new Date().toISOString(),
+            });
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
         },
-      );
+      });
     }
 
     return env.ASSETS.fetch(request);

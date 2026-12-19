@@ -6,5 +6,10 @@
 /app.contract.d.ts
 /.exact/
 /.env.local
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
 /DEPLOYMENT.local.md
 /.cloudflare/
