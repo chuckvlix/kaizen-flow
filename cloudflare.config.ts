@@ -13,9 +13,7 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
     },
-    triggers: {
-      crons: [triggers.cron({ schedule: '0 9 */3 * *' })],
-    },
+    triggers: [triggers.scheduled({ schedule: '0 9 */3 * *' })],
     observability: {
       enabled: true,
       logs: {
