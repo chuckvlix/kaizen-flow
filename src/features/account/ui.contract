@@ -68,6 +68,10 @@ component AccountAuthSheet
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`auth-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
+          row align-items="center" flex-wrap="wrap" gap=8 padding=12
+            image "symbol:icon.brand" width="1.75rem" height="1.75rem" flex-shrink=0 color="text.primary" aria-hidden=true
+            text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+        section
           row
             text t("account.action")
             select value=mode change=pickMode aria-label=t("account.authModeAria") testId="auth-mode-select"

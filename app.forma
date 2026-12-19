@@ -25,3 +25,6 @@ theme
   // Restricted Hanko telemetry signals — never interactive
   signal.red = light-dark(#b8281c, #ee5345)  pair=signal.red-soft
   signal.red-soft = light-dark(#fbeceb, #2c1716)
+
+icons
+  icon.brand = icon(svg "icons/brand.svg")

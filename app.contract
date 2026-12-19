@@ -48,6 +48,7 @@ component KaizenFlow
   derive minuteTick = floor(shown / 60000)
   derive kaizenDate = formatDate(shown + weekOffset * 7 * 86400000, time.utcOffset, "iso")
   derive isDark = schemeChoice == "dark" or (schemeChoice == "system" and viewport.prefersColorScheme == "dark")
+  derive isCompact = viewport.width > 0 and viewport.width < 840
   derive isEs = time.resolvedLocale == "es" or time.resolvedLocale.startsWith("es-")
 
   resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick, time.resolvedLocale) as shape TodayView else empty()
@@ -459,7 +460,7 @@ component KaizenFlow
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "today"
-                TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, isDark=isDark, isEs=isEs, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onToggleTheme=toggleTheme, onToggleLanguage=toggleLanguage, onReload=reloadToday)
+                TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, showBrand=isCompact, isDark=isDark, isEs=isEs, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onToggleTheme=toggleTheme, onToggleLanguage=toggleLanguage, onReload=reloadToday)
               else if e.name == "blockAction"
                 for b in todayView.blocks.filter(x => x.id == e.params.id) key=b.id
                   BlockActionSheet(route=e.id, block=b, tomorrowKey=todayView.tomorrowKey, busy=anySheetBusy, errorText=sheetError, onSubmitStatus=submitBlockStatus, onSubmitReschedule=submitBlockReschedule, onSubmitMove=submitBlockMove, onCancel=back)
@@ -490,16 +491,20 @@ component KaizenFlow
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "accountAuth"
                 AccountAuthSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSignIn=submitSignIn, onSignUp=submitSignUp, onCancel=back)
-      row role="tablist" testId="tabs" accent-color="action.primary"
-        button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
-          image "symbol:calendar"
-          text t("nav.today")
-        button role="tab" aria-controls="panel-goals" aria-selected=(nav.tab == "goals") press=pickTab("goals") testId="tab-goals" flex=1
-          image "symbol:layers"
-          text t("nav.goals")
-        button role="tab" aria-controls="panel-kaizen" aria-selected=(nav.tab == "kaizen") press=pickTab("kaizen") testId="tab-kaizen" flex=1
-          image "symbol:chart"
-          text t("nav.kaizen")
-        button role="tab" aria-controls="panel-modes" aria-selected=(nav.tab == "modes") press=pickTab("modes") testId="tab-modes" flex=1
-          image "symbol:adjust"
-          text t("nav.modes")
+      nav
+        row role="tablist" testId="tabs" accent-color="action.primary"
+          button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
+            image "symbol:calendar"
+            text t("nav.today")
+          button role="tab" aria-controls="panel-goals" aria-selected=(nav.tab == "goals") press=pickTab("goals") testId="tab-goals" flex=1
+            image "symbol:layers"
+            text t("nav.goals")
+          button role="tab" aria-controls="panel-kaizen" aria-selected=(nav.tab == "kaizen") press=pickTab("kaizen") testId="tab-kaizen" flex=1
+            image "symbol:chart"
+            text t("nav.kaizen")
+          button role="tab" aria-controls="panel-modes" aria-selected=(nav.tab == "modes") press=pickTab("modes") testId="tab-modes" flex=1
+            image "symbol:adjust"
+            text t("nav.modes")
+        footer order=-2 display="flex" align-items="center" gap=8 padding="16px 16px 12px 16px" border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle" testId="sidebar-brand"
+          image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true
+          text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
