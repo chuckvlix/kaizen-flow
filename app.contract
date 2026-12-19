@@ -454,7 +454,7 @@ component KaizenFlow
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "accountAuth"
                 AccountAuthSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSignIn=submitSignIn, onSignUp=submitSignUp, onCancel=back)
-      row role="tablist" testId="tabs"
+      row role="tablist" testId="tabs" accent-color="action.primary"
         button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
           image "symbol:calendar"
           text t("nav.today")
