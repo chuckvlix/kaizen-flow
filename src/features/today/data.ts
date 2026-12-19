@@ -46,6 +46,7 @@ function emptyTodayView(dateKey: string, currentMinute: number) {
     shutdownLabel: '19:00',
     currentMinute,
     nowLabel: formatMinute(currentMinute),
+    defaultEndLabel: formatMinute(Math.min(1440, 540 + 60)),
     isShutdownActive: false,
     isShutdownClosed: false,
     pendingProductiveCount: 0,
@@ -81,8 +82,8 @@ export const todaySources: Pick<
     try {
       return await useDb(storage, async (db) => {
         await ensureSeeded(db, epochMs);
-        const [schedule, modes, goals, milestones, weekly] = await Promise.all([
-          getOrCreateDaySchedule(db, activeDate, epochMs),
+        const schedule = await getOrCreateDaySchedule(db, activeDate, epochMs);
+        const [modes, goals, milestones, weekly] = await Promise.all([
           listDayModes(db),
           listGoals(db),
           listGoalMilestones(db),
@@ -107,6 +108,7 @@ export const todaySources: Pick<
           shutdownLabel: formatMinute(shutdown.shutdown_minute),
           currentMinute: clock.minuteOfDay,
           nowLabel: formatMinute(clock.minuteOfDay),
+          defaultEndLabel: formatMinute(Math.min(1440, (isCurrentDay ? clock.minuteOfDay : 540) + 60)),
           isShutdownActive: isCurrentDay && shutdown.is_shutdown_active,
           isShutdownClosed: shutdown.is_closed,
           pendingProductiveCount: shutdown.pending_productive_blocks.length,
@@ -198,8 +200,9 @@ export const todaySources: Pick<
       return { ok: false, error: 'Unsupported block status.' };
     }
     const status = rawStatus as BlockStatus;
-    if (status === 'partial' && actualMinutes <= 0) {
-      return { ok: false, error: 'Enter actual minutes greater than 0 for a partial block.' };
+    const MAX_DAY_MINUTES = 1440;
+    if (status === 'partial' && (!Number.isFinite(actualMinutes) || actualMinutes <= 0 || actualMinutes > MAX_DAY_MINUTES)) {
+      return { ok: false, error: 'Enter actual minutes between 1 and 1440 for a partial block.' };
     }
 
     await useDb(storage, (db) =>

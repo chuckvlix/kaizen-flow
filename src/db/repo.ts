@@ -341,10 +341,30 @@ export async function ensureSeeded(
     });
   }
 
-  commands.push({
-    sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '1')
-          ON CONFLICT(key) DO UPDATE SET value = '1'`,
-  });
+  commands.push(
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('seed_created_at', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [String(nowMs)],
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('seed_row_ids', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [
+        JSON.stringify({
+          day_modes: seed.dayModes.map((m) => m.id),
+          goals: seed.goals.map((g) => g.id),
+          mode_blocks: seed.modeBlocks.map((b) => b.id),
+          goal_milestones: seed.goalMilestones.map((ms) => ms.id),
+          habits: seed.habits.map((h) => h.id),
+        }),
+      ],
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '1')
+            ON CONFLICT(key) DO UPDATE SET value = '1'`,
+    },
+  );
 
   await db.transaction(commands);
   return true;
@@ -584,21 +604,38 @@ export async function rescheduleBlockTime(
     throw new Error('End time must be after start time within the same day.');
   }
   const existing = await db.query(
-    `SELECT 1 FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    `SELECT status FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [blockId],
   );
   if (!existing.rows[0]) {
     throw new Error(`DayBlock not found: "${blockId}"`);
   }
-  await db.transaction([
-    {
-      sql: `UPDATE day_blocks
-            SET start_minute = ?, end_minute = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
-            WHERE id = ? AND deleted_at IS NULL`,
-      params: [startMinute, endMinute, frictionTag, frictionNote, nowMs, blockId],
-    },
+  const status = asString(existing.rows[0][0]);
+  const commands: SQLCommand[] = [
+    status === 'done'
+      ? {
+          sql: `UPDATE day_blocks
+                SET start_minute = ?, end_minute = ?, actual_minutes = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+                WHERE id = ? AND deleted_at IS NULL`,
+          params: [
+            startMinute,
+            endMinute,
+            blockDurationMinutes(startMinute, endMinute),
+            frictionTag,
+            frictionNote,
+            nowMs,
+            blockId,
+          ],
+        }
+      : {
+          sql: `UPDATE day_blocks
+                SET start_minute = ?, end_minute = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+                WHERE id = ? AND deleted_at IS NULL`,
+          params: [startMinute, endMinute, frictionTag, frictionNote, nowMs, blockId],
+        },
     MARK_GUEST_DIRTY_CMD,
-  ]);
+  ];
+  await db.transaction(commands);
 }
 
 /**
@@ -923,6 +960,30 @@ export async function updateGoal(
   ]);
 }
 
+/** Archive a goal by ID without touching or validating unrelated draft fields. */
+export async function archiveGoalById(
+  db: DbAdapter,
+  goalId: string,
+  nowMs: number,
+): Promise<void> {
+  const existing = await db.query(
+    `SELECT 1 FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [goalId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Goal not found: "${goalId}"`);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE goals
+            SET archived = 1, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, goalId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
 /** Append an ordered milestone to a goal. */
 export async function addGoalMilestone(
   db: DbAdapter,
@@ -1007,6 +1068,31 @@ export interface DayModeInput {
   weekdays: number[];
 }
 
+async function buildClearWeekdayConflictsCommands(
+  db: DbAdapter,
+  assignedWeekdays: number[],
+  excludeModeId: string | null,
+  nowMs: number,
+): Promise<SQLCommand[]> {
+  if (assignedWeekdays.length === 0) return [];
+  const taken = new Set(assignedWeekdays);
+  const existingModes = await listDayModes(db);
+  const commands: SQLCommand[] = [];
+  for (const mode of existingModes) {
+    if (excludeModeId && mode.id === excludeModeId) continue;
+    const filtered = mode.weekdays.filter((w) => !taken.has(w));
+    if (filtered.length !== mode.weekdays.length) {
+      commands.push({
+        sql: `UPDATE day_modes
+              SET weekdays_json = ?, updated_at = ?, sync_state = 'pending'
+              WHERE id = ? AND deleted_at IS NULL`,
+        params: [JSON.stringify(filtered), nowMs, mode.id],
+      });
+    }
+  }
+  return commands;
+}
+
 /** Create a new reusable Day Mode template. */
 export async function createDayMode(
   db: DbAdapter,
@@ -1019,6 +1105,7 @@ export async function createDayMode(
     `SELECT COALESCE(MAX(sort_order), -1) FROM day_modes WHERE deleted_at IS NULL`,
   );
   const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
+  const conflictCommands = await buildClearWeekdayConflictsCommands(db, input.weekdays, null, nowMs);
   const mode: DayMode = {
     id: nextId(),
     user_id: userId,
@@ -1032,6 +1119,7 @@ export async function createDayMode(
     sync_state: 'pending',
   };
   await db.transaction([
+    ...conflictCommands,
     {
       sql: `INSERT INTO day_modes (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
             VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, 'pending')`,
@@ -1064,7 +1152,9 @@ export async function updateDayMode(
   if (!existing.rows[0]) {
     throw new Error(`DayMode not found: "${modeId}"`);
   }
+  const conflictCommands = await buildClearWeekdayConflictsCommands(db, input.weekdays, modeId, nowMs);
   await db.transaction([
+    ...conflictCommands,
     {
       sql: `UPDATE day_modes
             SET name = ?, shutdown_minute = ?, weekdays_json = ?, updated_at = ?, sync_state = 'pending'

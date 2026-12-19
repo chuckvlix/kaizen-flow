@@ -1,6 +1,7 @@
 import type { Sources } from '../../../app.contract.d.ts';
 import {
   addGoalMilestone,
+  archiveGoalById,
   createGoal,
   deleteGoalMilestone,
   ensureSeeded,
@@ -28,17 +29,20 @@ function emptyGoalsView(weekStartKey: string) {
   };
 }
 
+const MAX_WEEKLY_TARGET = 10_080;
+
 export const goalsSources: Pick<
   Sources,
   | 'loadGoalsView'
   | 'saveNewGoal'
   | 'saveGoalEdit'
+  | 'archiveGoalItem'
   | 'createMilestone'
   | 'toggleMilestoneItem'
   | 'removeMilestoneItem'
 > = {
-  loadGoalsView: async ([dateKey, utcOffsetMinutes, minuteTick, locale], _store, storage) => {
-    const epochMs = minuteTick * 60_000;
+  loadGoalsView: async ([dateKey, utcOffsetMinutes, locale, nowMs], _store, storage) => {
+    const epochMs = Number.isFinite(nowMs) ? nowMs : 0;
     const clock = localClockInfo(epochMs, utcOffsetMinutes);
     const activeDate = dateKey || clock.dateKey;
     const weekStartKey = getIsoWeekStart(activeDate);
@@ -105,8 +109,8 @@ export const goalsSources: Pick<
   ) => {
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
-    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1) {
-      return { ok: false, error: 'Enter a weekly target of at least 1.' };
+    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
+      return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
     }
     await useDb(storage, (db) =>
       createGoal(
@@ -131,8 +135,8 @@ export const goalsSources: Pick<
   ) => {
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
-    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1) {
-      return { ok: false, error: 'Enter a weekly target of at least 1.' };
+    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
+      return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
     }
     await useDb(storage, (db) =>
       updateGoal(
@@ -150,6 +154,15 @@ export const goalsSources: Pick<
       ),
     );
     return { ok: true, error: '' };
+  },
+
+  archiveGoalItem: async ([goalId, nowMs], _store, storage) => {
+    try {
+      await useDb(storage, (db) => archiveGoalById(db, goalId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not archive goal.' };
+    }
   },
 
   createMilestone: async ([goalId, title, nowMs], _store, storage) => {

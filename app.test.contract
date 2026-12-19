@@ -258,3 +258,22 @@ test "language switches between English and Spanish and persists across reload"
   clock data
   clock settle
   expect text "tab-today" == "Today"
+
+test "archiving a goal from editGoal pops back to goals list cleanly"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "tab-goals"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 3
+  tap "Ship Core Product MVP"
+  clock settle
+  tap "edit-goal"
+  clock settle
+  type "goal-target-input" "0"
+  tap "goal-archive-btn"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 2
+  expect tree has "add-goal"

@@ -5,6 +5,7 @@ import {
   addAdHocBlock,
   addGoalMilestone,
   addModeBlock,
+  archiveGoalById,
   archiveHabit,
   completeDayShutdown,
   createDayMode,
@@ -17,6 +18,7 @@ import {
   getOrCreateDaySchedule,
   getWeeklyOverview,
   listAllModeBlocks,
+  listDayModes,
   listGoalMilestones,
   listGoals,
   listHabits,
@@ -32,6 +34,7 @@ import {
   updateGoal,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
+import { selectModeForDate } from '../src/domain/schedule.ts';
 
 /** Adapter wrapping bun:sqlite in-memory DB to match Exact's SQLite contract. */
 function createMemoryDb(): { adapter: DbAdapter; raw: BunSqlite } {
@@ -456,6 +459,85 @@ describe('SQLite schema, seeding & repository operations', () => {
       );
       expect(String(resetRow.rows[0][0])).toBe('done');
       expect(resetRow.rows[0][1]).toBeNull();
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('archives a goal cleanly without mutating unrelated fields', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const goal = await createGoal(
+        adapter,
+        { title: 'Keep Title', area: 'work', targetUnit: 'minutes', weeklyTarget: 120, hasMilestones: true },
+        1500,
+      );
+      await archiveGoalById(adapter, goal.id, 1600);
+      const updated = (await listGoals(adapter)).find((g) => g.id === goal.id)!;
+      expect(updated.archived).toBe(true);
+      expect(updated.title).toBe('Keep Title');
+      expect(updated.weekly_target).toBe(120);
+      expect(updated.sync_state).toBe('pending');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('createDayMode and updateDayMode clear conflicting weekdays from existing modes', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      // Wednesday (weekday 3) starts assigned to Workday.
+      const custom = await createDayMode(
+        adapter,
+        { name: 'Deep Wed', shutdownMinute: 18 * 60, weekdays: [3] },
+        2000,
+      );
+      const modesAfterCreate = await listDayModes(adapter);
+      const workdayAfterCreate = modesAfterCreate.find((m) => m.name === 'Workday')!;
+      expect(workdayAfterCreate.weekdays).not.toContain(3);
+      expect(selectModeForDate(modesAfterCreate, '2026-12-16')?.id).toBe(custom.id);
+
+      // Reassign Friday (weekday 5) to custom mode via updateDayMode.
+      await updateDayMode(
+        adapter,
+        custom.id,
+        { name: 'Deep Wed/Fri', shutdownMinute: 18 * 60, weekdays: [3, 5] },
+        2100,
+      );
+      const modesAfterUpdate = await listDayModes(adapter);
+      const workdayAfterUpdate = modesAfterUpdate.find((m) => m.name === 'Workday')!;
+      expect(workdayAfterUpdate.weekdays).not.toContain(3);
+      expect(workdayAfterUpdate.weekdays).not.toContain(5);
+      expect(selectModeForDate(modesAfterUpdate, '2026-12-18')?.id).toBe(custom.id);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('rescheduleBlockTime recalculates actual_minutes for done blocks and preserves it for partial blocks', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 2000);
+      const doneBlock = wed.blocks[0];
+      const partialBlock = wed.blocks[1];
+
+      await updateBlockStatus(adapter, doneBlock.id, 'done', null, null, '', 2100);
+      await rescheduleBlockTime(adapter, doneBlock.id, 9 * 60, 10 * 60 + 30, null, '', 2200);
+      const doneRow = await adapter.query(`SELECT actual_minutes FROM day_blocks WHERE id = ?`, [doneBlock.id]);
+      expect(Number(doneRow.rows[0][0])).toBe(90);
+
+      await updateBlockStatus(adapter, partialBlock.id, 'partial', 25, null, '', 2300);
+      await rescheduleBlockTime(adapter, partialBlock.id, 13 * 60, 15 * 60, null, '', 2400);
+      const partialRow = await adapter.query(`SELECT actual_minutes FROM day_blocks WHERE id = ?`, [partialBlock.id]);
+      expect(Number(partialRow.rows[0][0])).toBe(25);
     } finally {
       raw.close();
     }

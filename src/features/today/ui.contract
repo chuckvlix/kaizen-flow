@@ -70,6 +70,7 @@ shape TodayView
   shutdownLabel: string
   currentMinute: number
   nowLabel: string
+  defaultEndLabel: string
   isShutdownActive: bool
   isShutdownClosed: bool
   pendingProductiveCount: number
@@ -82,6 +83,12 @@ shape TodayView
   weeklyHabitPercent: number
   overtimeBlocks: number
   overtimeMinutes: number
+
+fn validClockPair(h: number, m: number, mText: string): number = mText.length == 2 and h == floor(h) and m == floor(m) and h >= 0 and m >= 0 and m <= 59 and (h < 24 or (h == 24 and m == 0)) ? h * 60 + m : -1
+
+fn parseClockNumber(opt: option<string>): number = match opt { case some(s) => match parseNumber(s) { case some(n) => n, case none => -1 }, case none => -1 }
+
+fn parseClockMinute(raw: string): number = raw.trim().split(":").length == 2 ? validClockPair(parseClockNumber(raw.trim().split(":").at(0)), parseClockNumber(raw.trim().split(":").at(1)), match raw.trim().split(":").at(1) { case some(s) => s, case none => "" }) : -1
 
 fn blockBg(category: string, status: string): string = status == "moved" or status == "skipped" ? "surface.subtle" : category == "deep_work" ? "surface.obsidian" : category == "exercise" ? "surface.exercise" : category == "rest" ? "surface.rest" : "surface.card"
 
@@ -351,12 +358,15 @@ component AddBlockSheet
   state title = ""
   state category = "deep_work"
   state startText = (view.isCurrentDay ? view.nowLabel : "09:00")
-  state endText = "20:30"
+  state endText = view.defaultEndLabel
   state goalId = ""
   state frictionTag = ""
   state frictionNote = ""
   derive dialogId = `overtime-confirm-${route}`
-  derive isPastShutdown = (view.isShutdownClosed or (view.isCurrentDay and view.currentMinute >= view.shutdownMinute)) and category != "rest"
+  derive startMin = parseClockMinute(startText)
+  derive endMin = parseClockMinute(endText)
+  derive validTimeRange = startMin >= 0 and endMin > startMin
+  derive isPastShutdown = (view.isShutdownClosed or (validTimeRange and endMin > view.shutdownMinute) or (not validTimeRange and view.isCurrentDay and view.currentMinute >= view.shutdownMinute)) and category != "rest"
   derive invalid = busy or title.trim() == "" or startText.trim() == "" or endText.trim() == ""
   action editTitle(v: string)
     title = v
@@ -373,7 +383,7 @@ component AddBlockSheet
   action editNote(v: string)
     frictionNote = v
   action trySave
-    if isPastShutdown
+    if validTimeRange and isPastShutdown
       showModal(dialogId)
     else
       onSubmitCreate(title, category, startText, endText, goalId, false, frictionTag, frictionNote)
@@ -446,6 +456,7 @@ component ShutdownSheet
     route: number
     view: TodayView
     busy: bool
+    errorText: string
     onMoveTomorrow: action
     onSkipBlock: action
     onCompleteShutdown: action
@@ -482,6 +493,10 @@ component ShutdownSheet
                     text t("shutdown.moveTomorrow")
                   button press=onSkipBlock(b.id) disabled=busy testId=`shutdown-skip-${b.id}`
                     text t("shutdown.release")
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="shutdown-error"
 
 component SwitchModeSheet
   props
