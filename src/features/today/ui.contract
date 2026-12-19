@@ -117,55 +117,56 @@ component TodayScreen
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
         text t("today.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
-        button press=onToggleLanguage appearance="none" padding="5px 10px" border-radius=999 background-color="surface.subtle" aria-label=t("lang.toggleAria") testId="toggle-lang"
+        button press=onToggleLanguage appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" aria-label=t("lang.toggleAria") testId="toggle-lang"
           text (isEs ? "ES" : "EN") font-family="JetBrains Mono" font-size="0.75rem" font-weight=500 color="text.primary"
-        button press=onToggleTheme appearance="none" padding="5px 10px" border-radius=999 background-color="surface.subtle" aria-label=(isDark ? t("theme.switchToLight") : t("theme.switchToDark")) testId="toggle-theme"
-          image (isDark ? "symbol:sparkles" : "symbol:moon") color="text.primary"
+        button press=onToggleTheme appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" aria-label=(isDark ? t("theme.switchToLight") : t("theme.switchToDark")) testId="toggle-theme"
+          text (isDark ? t("theme.dark") : t("theme.light")) font-size="0.75rem" font-weight=500 color="text.primary"
         link href=path("switchMode") testId="mode-switch"
-          row align-items="center" gap=6 padding="6px 12px" border-radius=999 background-color="surface.subtle"
-            text view.modeName font-size="0.8125rem" font-weight=600 color="text.primary" testId="active-mode-name"
+          row align-items="center" padding="8px 12px" border-radius=8 background-color="surface.subtle"
+            text view.modeName font-size="0.8125rem" font-weight=500 color="text.primary" testId="active-mode-name"
         link href=path("addBlock") aria-label=t("today.addBlockAria") testId="add-block"
-          image "symbol:add"
+          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="action.primary"
+            image "symbol:add" color="ink.on-action"
       scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           // Date switcher strip
           row flex-wrap="wrap" align-items="center" justify-content="space-between" gap=8 padding="12px 16px" background-color="surface.card" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle"
             row align-items="center" gap=8 flex-wrap="wrap" min-width=0
-              button press=onPrevDay aria-label=t("today.prevDayAria") testId="prev-day"
-                image "symbol:back"
+              button press=onPrevDay appearance="none" padding=8 border-radius=8 background-color="surface.subtle" aria-label=t("today.prevDayAria") testId="prev-day"
+                image "symbol:back" color="text.primary"
               text dayLabel font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary" testId="day-label"
-              button press=onNextDay aria-label=t("today.nextDayAria") testId="next-day"
-                image "symbol:forward"
+              button press=onNextDay appearance="none" padding=8 border-radius=8 background-color="surface.subtle" aria-label=t("today.nextDayAria") testId="next-day"
+                image "symbol:forward-chevron" color="text.primary"
               if dayOffset != 0
-                button press=onResetDay testId="jump-today"
-                  text t("common.today")
+                button press=onResetDay appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" testId="jump-today"
+                  text t("common.today") font-size="0.8125rem" font-weight=500 color="text.primary"
             row align-items="center" gap=12 flex-wrap="wrap"
               if view.isCurrentDay
-                row align-items="center" gap=6 testId="now-telemetry"
+                row align-items="center" gap=8 testId="now-telemetry"
                   row width=6 height=6 border-radius=999 background-color="signal.red"
-                  text t("today.nowTelemetry", time=view.nowLabel) font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
-              text t("today.shutdownTelemetry", time=view.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId="shutdown-telemetry"
+                  text t("today.nowTelemetry", time=view.nowLabel) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="signal.red"
+              text t("today.shutdownTelemetry", time=view.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary" testId="shutdown-telemetry"
 
           // Guided Soft Shutdown banner (non-punitive)
           if view.isShutdownActive and not view.isShutdownClosed
-            column padding=16 gap=10 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.strong" testId="shutdown-banner"
+            column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.strong" testId="shutdown-banner"
               row align-items="center" gap=8 flex-wrap="wrap"
                 row width=8 height=8 border-radius=999 background-color="signal.red"
                 text t("today.shutdownTitle", time=view.shutdownLabel) font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
               text (view.pendingProductiveCount > 0 ? (view.pendingProductiveCount == 1 ? t("today.shutdownPendingOne", count=view.pendingProductiveCount) : t("today.shutdownPendingMany", count=view.pendingProductiveCount)) : t("today.shutdownAllDone")) font-size="0.875rem" color="text.secondary"
               row
                 link href=path("shutdown") testId="open-shutdown"
-                  row padding="8px 14px" border-radius=999 background-color="action.primary"
-                    text t("today.reviewCloseDay") font-size="0.875rem" font-weight=600 color="ink.on-action"
+                  row padding="8px 16px" border-radius=8 background-color="action.primary"
+                    text t("today.reviewCloseDay") font-size="0.875rem" font-weight=500 color="ink.on-action"
           else if view.isShutdownClosed
-            row align-items="center" gap=10 padding="12px 16px" background-color="surface.rest" border-radius=16 border-width=1 border-style="dashed" border-color="border.dashed" testId="shutdown-closed-banner"
+            row align-items="center" gap=8 padding="12px 16px" background-color="surface.rest" border-radius=12 border-width=1 border-style="dashed" border-color="border.dashed" testId="shutdown-closed-banner"
               image "symbol:moon" aria-hidden=true color="text.secondary"
               text t("today.closedBanner") font-size="0.875rem" font-weight=500 color="text.secondary"
 
           if failedRead
             EmptyState(symbol="symbol:alert", title=t("today.loadErrorTitle"), message=t("today.loadErrorMsg"))
-              button press=onReload testId="retry-today"
-                text t("common.tryAgain")
+              button press=onReload appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="retry-today"
+                text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
           else
             // Bento Grid: Schedule (left) + Weekly Pulse & Daily Habits (right)
             row flex-wrap="wrap" align-items="flex-start" gap=16
@@ -173,19 +174,19 @@ component TodayScreen
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="schedule-card"
                   row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                     text t("today.scheduleTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                    text (view.blocks.length == 1 ? t("today.blockCountOne", count=view.blocks.length) : t("today.blockCountMany", count=view.blocks.length)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                    text (view.blocks.length == 1 ? t("today.blockCountOne", count=view.blocks.length) : t("today.blockCountMany", count=view.blocks.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                   if view.blocks.length == 0 and not loading
                     EmptyState(symbol="symbol:calendar", title=t("today.emptyBlocksTitle"), message=t("today.emptyBlocksMsg"))
                   else
-                    column gap=10
+                    column gap=8
                       for b in view.blocks key=b.id
                         link href=path("blockAction", b.id) testId=`block-${b.id}`
-                          column width="100%" box-sizing="border-box" padding="14px 16px" gap=6 border-radius=16 background-color=blockBg(b.category, b.status) color=blockFg(b.category, b.status) border-width=blockBorderWidth(b.category, b.status) border-style=blockBorderStyle(b.category, b.status) border-color=blockBorderColor(b.category, b.status)
+                          column width="100%" box-sizing="border-box" padding="12px 16px" gap=4 border-radius=12 background-color=blockBg(b.category, b.status) color=blockFg(b.category, b.status) border-width=blockBorderWidth(b.category, b.status) border-style=blockBorderStyle(b.category, b.status) border-color=blockBorderColor(b.category, b.status)
                             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                               row align-items="center" gap=8 flex-wrap="wrap"
-                                text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.category, b.status)
-                                text b.categoryLabel font-size="0.75rem" font-weight=600 color=blockMetaFg(b.category, b.status)
-                              row align-items="center" gap=6
+                                text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color=blockMetaFg(b.category, b.status)
+                                text b.categoryLabel font-size="0.75rem" font-weight=500 color=blockMetaFg(b.category, b.status)
+                              row align-items="center" gap=8
                                 if b.hasTelemetry
                                   row width=6 height=6 border-radius=999 background-color="signal.red"
                                 text b.statusLabel font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.category, b.status) testId=`block-status-${b.id}`
@@ -195,13 +196,13 @@ component TodayScreen
                             else if b.goalTitle != ""
                               text b.goalTitle font-size="0.8125rem" color=blockMetaFg(b.category, b.status)
                             if b.isOvertime or b.frictionLabel != ""
-                              row align-items="center" gap=8 flex-wrap="wrap"
+                              row align-items="center" gap=8 flex-wrap="wrap" padding-top=4
                                 if b.isOvertime
-                                  row align-items="center" gap=6 padding="2px 8px" border-radius=999 background-color="signal.red-soft"
+                                  row align-items="center" gap=4 padding="4px 8px" border-radius=999 background-color="signal.red-soft"
                                     row width=6 height=6 border-radius=999 background-color="signal.red"
                                     text t("today.overtimeBadge") font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
                                 if b.frictionLabel != ""
-                                  row align-items="center" gap=6 padding="2px 8px" border-radius=999 background-color="signal.red-soft"
+                                  row align-items="center" gap=4 padding="4px 8px" border-radius=999 background-color="signal.red-soft"
                                     row width=6 height=6 border-radius=999 background-color="signal.red"
                                     text t("today.frictionBadge", label=b.frictionLabel) font-size="0.75rem" color="signal.red"
 
@@ -214,26 +215,28 @@ component TodayScreen
                   for g in view.weeklyGoals key=g.goalId
                     StatBar(label=g.title, value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
                   if view.overtimeBlocks > 0
-                    row align-items="center" gap=8 padding="8px 10px" border-radius=12 background-color="signal.red-soft" testId="weekly-overtime-telemetry"
+                    row align-items="center" gap=8 padding="8px 12px" border-radius=8 background-color="signal.red-soft" testId="weekly-overtime-telemetry"
                       row width=6 height=6 border-radius=999 background-color="signal.red"
-                      text t("today.overtimeWeekly", count=view.overtimeBlocks, minutes=view.overtimeMinutes) font-family="JetBrains Mono" font-size="0.75rem" color="signal.red"
+                      text t("today.overtimeWeekly", count=view.overtimeBlocks, minutes=view.overtimeMinutes) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="signal.red"
 
                 // Daily Habits Bento Card
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="habits-card"
                   row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                     text t("today.dailyHabits") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                    text t("today.habitRate", percent=view.weeklyHabitPercent) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                    text t("today.habitRate", percent=view.weeklyHabitPercent) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                   if view.habits.length == 0
                     text t("today.noHabits") font-size="0.875rem" color="text.secondary"
                   else
                     column gap=8
                       for h in view.habits key=h.id
-                        row align-items="center" flex-wrap="wrap" gap=10 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.card" testId=`habit-row-${h.id}`
-                          button press=onToggleHabit(h.id, not h.completedToday) aria-label=(h.completedToday ? t("today.markHabitIncomplete", title=h.title) : t("today.markHabitDone", title=h.title)) testId=`habit-toggle-${h.id}`
-                            image (h.completedToday ? "symbol:checkmark" : "symbol:circle")
-                          column flex="1 1 10rem" min-width=0 gap=2
-                            text h.title font-size="0.875rem" font-weight=500 color="text.primary"
-                            text t("today.habitCount", done=h.weeklyCompleted, total=h.weeklyTarget) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId=`habit-progress-${h.id}`
+                        row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color=(h.completedToday ? "surface.subtle" : "surface.card") testId=`habit-row-${h.id}`
+                          button press=onToggleHabit(h.id, not h.completedToday) appearance="none" padding=0 min-width=36 min-height=36 flex-shrink=0 background-color="transparent" display="flex" align-items="center" justify-content="center" aria-label=(h.completedToday ? t("today.markHabitIncomplete", title=h.title) : t("today.markHabitDone", title=h.title)) testId=`habit-toggle-${h.id}`
+                            row min-width=24 min-height=24 padding=4 box-sizing="border-box" border-radius=999 display="flex" align-items="center" justify-content="center" background-color=(h.completedToday ? "action.primary" : "surface.card") border-width=(h.completedToday ? 0 : 1) border-style="solid" border-color="border.strong"
+                              if h.completedToday
+                                image "symbol:checkmark" color="ink.on-action" font-size="0.75rem"
+                          column flex="1 1 10rem" min-width=0 gap=4
+                            text h.title font-size="0.875rem" font-weight=(h.completedToday ? 400 : 500) color=(h.completedToday ? "text.secondary" : "text.primary")
+                            text t("today.habitCount", done=h.weeklyCompleted, total=h.weeklyTarget) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary" testId=`habit-progress-${h.id}`
 
 component BlockActionSheet
   props
@@ -282,13 +285,13 @@ component BlockActionSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="block-cancel"
           image "symbol:close"
         text block.title role="heading"
-        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label=t("common.save") testId="block-save"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="block-save"
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`block-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
           row
             text t("block.scheduled")
-            text block.timeRange font-family="JetBrains Mono" color="text.secondary"
+            text block.timeRange font-family="JetBrains Mono" font-variant-numeric="tabular-nums" color="text.secondary"
           if block.nextMilestone != ""
             row
               text t("block.nextMilestone")
@@ -383,7 +386,7 @@ component AddBlockSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="add-cancel"
           image "symbol:close"
         text t("addBlock.title") role="heading"
-        button press=trySave appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label=t("common.save") testId="add-save"
+        button press=trySave appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="add-save"
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`add-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
@@ -454,13 +457,13 @@ component ShutdownSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="shutdown-cancel"
           image "symbol:close"
         text t("shutdown.title") role="heading"
-        button press=onCompleteShutdown appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=busy aria-label=t("shutdown.closeDayAria") testId="complete-shutdown"
+        button press=onCompleteShutdown appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=busy aria-label=t("shutdown.closeDayAria") testId="complete-shutdown"
           image "symbol:checkmark" color=(busy ? "text.secondary" : "ink.on-action")
       list id=`shutdown-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
-          row
+          row flex-wrap="wrap" gap=8
             text t("shutdown.dayMode")
-            text `${view.modeName} · ${view.shutdownLabel}` color="text.secondary"
+            text `${view.modeName} · ${view.shutdownLabel}` font-variant-numeric="tabular-nums" color="text.secondary"
           footer
             text t("shutdown.footer")
         if pendingBlocks.length == 0
@@ -470,10 +473,10 @@ component ShutdownSheet
         else
           section
             for b in pendingBlocks key=b.id
-              column gap=8 padding-top=6 padding-bottom=6
+              column gap=8 padding-top=8 padding-bottom=8 min-width=0
                 row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-                  text b.title font-weight=600
-                  text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  text b.title font-weight=600 flex="1 1 10rem" min-width=0
+                  text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                 row gap=8 flex-wrap="wrap"
                   button press=onMoveTomorrow(b.id, view.tomorrowKey) disabled=busy testId=`shutdown-move-${b.id}`
                     text t("shutdown.moveTomorrow")
@@ -498,10 +501,10 @@ component SwitchModeSheet
           for m in view.modes key=m.id
             button press=onPickMode(m.id) disabled=busy testId=`pick-mode-${m.id}`
               row align-items="center" justify-content="space-between" width="100%"
-                column gap=2 min-width=0 flex=1
+                column gap=4 min-width=0 flex=1
                   text m.name font-weight=600 color="text.primary"
-                  text t("switchMode.shutdownAt", time=m.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                  text t("switchMode.shutdownAt", time=m.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                 if m.id == view.modeId
-                  image "symbol:checkmark" aria-hidden=true
+                  image "symbol:checkmark" aria-hidden=true color="text.primary"
           footer
             text t("switchMode.footer")

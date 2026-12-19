@@ -14,24 +14,24 @@ component AccountSyncCard
     onSyncNow: action
     onSignOut: action
   view
-    column padding=20 gap=10 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="account-sync-card"
+    column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="account-sync-card"
       row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
         text t("account.cloudSync") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-        row padding="3px 10px" border-radius=999 background-color="surface.subtle"
+        row padding="4px 8px" border-radius=999 background-color="surface.subtle"
           text (account.signedIn ? t("account.badgeSupabase") : t("account.badgeOffline")) font-family="JetBrains Mono" font-size="0.75rem" color="text.primary" testId="account-mode-badge"
       if account.signedIn
         text (account.email != "" ? account.email : account.userId) font-size="0.875rem" font-weight=600 color="text.primary" testId="account-email-label"
       text account.statusLabel font-size="0.8125rem" color="text.secondary" testId="account-status-label"
-      row flex-wrap="wrap" gap=8 padding-top=2
+      row flex-wrap="wrap" gap=8
         if account.signedIn
-          button press=onSyncNow disabled=busy appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="sync-now-btn"
-            text (busy ? t("account.syncing") : t("account.syncNow")) font-size="0.875rem" font-weight=600
-          button press=onSignOut disabled=busy testId="sign-out-btn"
-            text t("account.signOut")
+          button press=onSyncNow disabled=busy appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="sync-now-btn"
+            text (busy ? t("account.syncing") : t("account.syncNow")) font-size="0.875rem" font-weight=500
+          button press=onSignOut disabled=busy appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="sign-out-btn"
+            text t("account.signOut") font-size="0.875rem" font-weight=500 color="text.primary"
         else
           link href=path("accountAuth") testId="open-account-auth"
-            row padding="8px 14px" border-radius=999 background-color="action.primary"
-              text t("account.signInOrCreate") font-size="0.875rem" font-weight=600 color="ink.on-action"
+            row padding="8px 16px" border-radius=8 background-color="action.primary"
+              text t("account.signInOrCreate") font-size="0.875rem" font-weight=500 color="ink.on-action"
       if errorText != ""
         text errorText font-size="0.8125rem" color="signal.red" testId="sync-error-label"
 
@@ -64,7 +64,7 @@ component AccountAuthSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="auth-cancel"
           image "symbol:close"
         text (mode == "signup" ? t("account.createAccount") : t("account.signIn")) role="heading"
-        button press=submit appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label=t("common.continue") testId="auth-submit"
+        button press=submit appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.continue") testId="auth-submit"
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`auth-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section

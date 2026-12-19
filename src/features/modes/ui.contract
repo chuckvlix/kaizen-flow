@@ -76,48 +76,49 @@ component ModesScreen
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
         text t("modes.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
         link href=path("addMode") aria-label=t("modes.newModeAria") testId="add-mode"
-          image "symbol:add"
+          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="action.primary"
+            image "symbol:add" color="ink.on-action"
       scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           if failedRead
             EmptyState(symbol="symbol:alert", title=t("modes.loadErrorTitle"), message=t("modes.loadErrorMsg"))
-              button press=onReload testId="retry-modes"
-                text t("common.tryAgain")
+              button press=onReload appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="retry-modes"
+                text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
           else
             row flex-wrap="wrap" align-items="flex-start" gap=16
               column flex="2 1 340px" min-width=0 gap=16
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="modes-list-card"
                   row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                     text t("modes.dayModesTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                    text (view.modes.length == 1 ? t("modes.modeCountOne", count=view.modes.length) : t("modes.modeCountMany", count=view.modes.length)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
-                  column gap=10
+                    text (view.modes.length == 1 ? t("modes.modeCountOne", count=view.modes.length) : t("modes.modeCountMany", count=view.modes.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                  column gap=8
                     for m in view.modes key=m.id
                       link href=path("modeDetail", m.id) testId=`mode-link-${m.name}`
-                        row width="100%" box-sizing="border-box" align-items="center" justify-content="space-between" flex-wrap="wrap" gap=8 padding="14px 16px" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.card"
+                        row width="100%" box-sizing="border-box" align-items="center" justify-content="space-between" flex-wrap="wrap" gap=8 padding="12px 16px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.card"
                           column flex="1 1 10rem" min-width=0 gap=4
                             text m.name font-size="0.9375rem" font-weight=600 color="text.primary"
                             text (m.blocks.length == 1 ? t("modes.modeSummaryOne", days=m.weekdaysLabel, count=m.blocks.length) : t("modes.modeSummaryMany", days=m.weekdaysLabel, count=m.blocks.length)) font-size="0.8125rem" color="text.secondary"
-                          row align-items="center" gap=6
-                            text t("switchMode.shutdownAt", time=m.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                          row align-items="center" gap=8
+                            text t("switchMode.shutdownAt", time=m.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                             image "symbol:forward-chevron" aria-hidden=true color="text.secondary"
 
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-habits-card"
                   row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                     text t("modes.habitsTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                    text t("modes.habitsActive", count=view.habits.length) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                    text t("modes.habitsActive", count=view.habits.length) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                   column gap=8
                     for h in view.habits key=h.id
-                      row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle"
-                        column flex="1 1 10rem" min-width=0 gap=2
+                      row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle"
+                        column flex="1 1 10rem" min-width=0 gap=4
                           text h.title font-size="0.875rem" font-weight=500 color="text.primary"
-                          text (h.weeklyTargetDays == 1 ? t("modes.habitTargetOne", count=h.weeklyTargetDays) : t("modes.habitTargetMany", count=h.weeklyTargetDays)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                          text (h.weeklyTargetDays == 1 ? t("modes.habitTargetOne", count=h.weeklyTargetDays) : t("modes.habitTargetMany", count=h.weeklyTargetDays)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                         button press=onArchiveHabit(h.id) disabled=busy destructive=true aria-label=t("modes.archiveHabitAria", title=h.title)
                           image "symbol:delete"
                   row flex-wrap="wrap" gap=8 align-items="center"
                     input value=habitTitle input=editHabitTitle placeholder=t("modes.newHabitPlaceholder") aria-label=t("modes.newHabitAria") flex="2 1 11rem" min-width=0 testId="new-habit-input"
                     input value=habitTargetText input=editHabitTarget inputmode="numeric" aria-label=t("modes.habitTargetAria") width="4rem" text-align="center" testId="new-habit-target"
-                    button press=submitHabit disabled=(busy or habitTitle.trim() == "") appearance="none" background-color=(habitTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(habitTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="add-habit-btn"
-                      text t("modes.addHabit") font-size="0.875rem" font-weight=600
+                    button press=submitHabit disabled=(busy or habitTitle.trim() == "") appearance="none" background-color=(habitTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(habitTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-habit-btn"
+                      text t("modes.addHabit") font-size="0.875rem" font-weight=500
                   if errorText != ""
                     text errorText font-size="0.8125rem" color="signal.red"
 
@@ -126,21 +127,21 @@ component ModesScreen
                   text t("theme.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
                   text t("theme.cardDesc") font-size="0.8125rem" color="text.secondary"
                   row flex-wrap="wrap" gap=8
-                    button press=onPickTheme("light") appearance="none" padding="8px 14px" border-radius=999 background-color=(schemeChoice == "light" ? "action.primary" : "surface.subtle") color=(schemeChoice == "light" ? "ink.on-action" : "text.primary") testId="scheme-light"
-                      text t("theme.light") font-size="0.875rem" font-weight=600
-                    button press=onPickTheme("dark") appearance="none" padding="8px 14px" border-radius=999 background-color=(schemeChoice == "dark" ? "action.primary" : "surface.subtle") color=(schemeChoice == "dark" ? "ink.on-action" : "text.primary") testId="scheme-dark"
-                      text t("theme.dark") font-size="0.875rem" font-weight=600
-                    button press=onPickTheme("system") appearance="none" padding="8px 14px" border-radius=999 background-color=(schemeChoice == "system" ? "action.primary" : "surface.subtle") color=(schemeChoice == "system" ? "ink.on-action" : "text.primary") testId="scheme-system"
-                      text t("theme.system") font-size="0.875rem" font-weight=600
+                    button press=onPickTheme("light") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "light" ? "action.primary" : "surface.subtle") color=(schemeChoice == "light" ? "ink.on-action" : "text.primary") testId="scheme-light"
+                      text t("theme.light") font-size="0.875rem" font-weight=500
+                    button press=onPickTheme("dark") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "dark" ? "action.primary" : "surface.subtle") color=(schemeChoice == "dark" ? "ink.on-action" : "text.primary") testId="scheme-dark"
+                      text t("theme.dark") font-size="0.875rem" font-weight=500
+                    button press=onPickTheme("system") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "system" ? "action.primary" : "surface.subtle") color=(schemeChoice == "system" ? "ink.on-action" : "text.primary") testId="scheme-system"
+                      text t("theme.system") font-size="0.875rem" font-weight=500
 
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="language-card"
                   text t("lang.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
                   text t("lang.cardDesc") font-size="0.8125rem" color="text.secondary"
                   row flex-wrap="wrap" gap=8
-                    button press=onPickLanguage("en") appearance="none" padding="8px 14px" border-radius=999 background-color=(not isEs ? "action.primary" : "surface.subtle") color=(not isEs ? "ink.on-action" : "text.primary") testId="lang-en"
-                      text t("lang.english") font-size="0.875rem" font-weight=600
-                    button press=onPickLanguage("es") appearance="none" padding="8px 14px" border-radius=999 background-color=(isEs ? "action.primary" : "surface.subtle") color=(isEs ? "ink.on-action" : "text.primary") testId="lang-es"
-                      text t("lang.spanish") font-size="0.875rem" font-weight=600
+                    button press=onPickLanguage("en") appearance="none" padding="8px 12px" border-radius=8 background-color=(not isEs ? "action.primary" : "surface.subtle") color=(not isEs ? "ink.on-action" : "text.primary") testId="lang-en"
+                      text t("lang.english") font-size="0.875rem" font-weight=500
+                    button press=onPickLanguage("es") appearance="none" padding="8px 12px" border-radius=8 background-color=(isEs ? "action.primary" : "surface.subtle") color=(isEs ? "ink.on-action" : "text.primary") testId="lang-es"
+                      text t("lang.spanish") font-size="0.875rem" font-weight=500
 
                 AccountSyncCard(account=account, busy=syncBusy, errorText=syncError, onSyncNow=onSyncNow, onSignOut=onSignOut)
 
@@ -220,40 +221,40 @@ component ModeDetailScreen
             text t("modeDetail.settingsTitle") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
             row flex-wrap="wrap" gap=8 align-items="center"
               input value=name input=editName placeholder=t("modeDetail.modeNamePlaceholder") aria-label=t("modeDetail.modeNameAria") flex="2 1 12rem" min-width=0 testId="mode-name-input"
-              input value=shutdownText input=editShutdown placeholder="19:00" aria-label=t("modeDetail.shutdownTimeAria") width="6rem" text-align="center" testId="mode-shutdown-input"
+              input value=shutdownText input=editShutdown placeholder="19:00" aria-label=t("modeDetail.shutdownTimeAria") flex="1 1 6rem" min-width=0 text-align="center" testId="mode-shutdown-input"
             text t("modeDetail.defaultWeekdays") font-size="0.8125rem" color="text.secondary"
-            row flex-wrap="wrap" gap=6
-              button press=toggleMon appearance="none" padding="6px 10px" border-radius=999 background-color=(mon ? "action.primary" : "surface.subtle") color=(mon ? "ink.on-action" : "text.primary")
-                text t("modeDetail.mon") font-size="0.75rem" font-weight=600
-              button press=toggleTue appearance="none" padding="6px 10px" border-radius=999 background-color=(tue ? "action.primary" : "surface.subtle") color=(tue ? "ink.on-action" : "text.primary")
-                text t("modeDetail.tue") font-size="0.75rem" font-weight=600
-              button press=toggleWed appearance="none" padding="6px 10px" border-radius=999 background-color=(wed ? "action.primary" : "surface.subtle") color=(wed ? "ink.on-action" : "text.primary")
-                text t("modeDetail.wed") font-size="0.75rem" font-weight=600
-              button press=toggleThu appearance="none" padding="6px 10px" border-radius=999 background-color=(thu ? "action.primary" : "surface.subtle") color=(thu ? "ink.on-action" : "text.primary")
-                text t("modeDetail.thu") font-size="0.75rem" font-weight=600
-              button press=toggleFri appearance="none" padding="6px 10px" border-radius=999 background-color=(fri ? "action.primary" : "surface.subtle") color=(fri ? "ink.on-action" : "text.primary")
-                text t("modeDetail.fri") font-size="0.75rem" font-weight=600
-              button press=toggleSat appearance="none" padding="6px 10px" border-radius=999 background-color=(sat ? "action.primary" : "surface.subtle") color=(sat ? "ink.on-action" : "text.primary")
-                text t("modeDetail.sat") font-size="0.75rem" font-weight=600
-              button press=toggleSun appearance="none" padding="6px 10px" border-radius=999 background-color=(sun ? "action.primary" : "surface.subtle") color=(sun ? "ink.on-action" : "text.primary")
-                text t("modeDetail.sun") font-size="0.75rem" font-weight=600
+            row flex-wrap="wrap" gap=8
+              button press=toggleMon appearance="none" padding="8px 12px" border-radius=8 background-color=(mon ? "action.primary" : "surface.subtle") color=(mon ? "ink.on-action" : "text.primary")
+                text t("modeDetail.mon") font-size="0.75rem" font-weight=500
+              button press=toggleTue appearance="none" padding="8px 12px" border-radius=8 background-color=(tue ? "action.primary" : "surface.subtle") color=(tue ? "ink.on-action" : "text.primary")
+                text t("modeDetail.tue") font-size="0.75rem" font-weight=500
+              button press=toggleWed appearance="none" padding="8px 12px" border-radius=8 background-color=(wed ? "action.primary" : "surface.subtle") color=(wed ? "ink.on-action" : "text.primary")
+                text t("modeDetail.wed") font-size="0.75rem" font-weight=500
+              button press=toggleThu appearance="none" padding="8px 12px" border-radius=8 background-color=(thu ? "action.primary" : "surface.subtle") color=(thu ? "ink.on-action" : "text.primary")
+                text t("modeDetail.thu") font-size="0.75rem" font-weight=500
+              button press=toggleFri appearance="none" padding="8px 12px" border-radius=8 background-color=(fri ? "action.primary" : "surface.subtle") color=(fri ? "ink.on-action" : "text.primary")
+                text t("modeDetail.fri") font-size="0.75rem" font-weight=500
+              button press=toggleSat appearance="none" padding="8px 12px" border-radius=8 background-color=(sat ? "action.primary" : "surface.subtle") color=(sat ? "ink.on-action" : "text.primary")
+                text t("modeDetail.sat") font-size="0.75rem" font-weight=500
+              button press=toggleSun appearance="none" padding="8px 12px" border-radius=8 background-color=(sun ? "action.primary" : "surface.subtle") color=(sun ? "ink.on-action" : "text.primary")
+                text t("modeDetail.sun") font-size="0.75rem" font-weight=500
             row
-              button press=saveSettings disabled=(busy or name.trim() == "") appearance="none" background-color=(name.trim() == "" ? "surface.subtle" : "action.primary") color=(name.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="mode-settings-save"
-                text t("modeDetail.saveSettings") font-size="0.875rem" font-weight=600
+              button press=saveSettings disabled=(busy or name.trim() == "") appearance="none" background-color=(name.trim() == "" ? "surface.subtle" : "action.primary") color=(name.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="mode-settings-save"
+                text t("modeDetail.saveSettings") font-size="0.875rem" font-weight=500
 
           column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="mode-blocks-card"
             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("modeDetail.templateBlocks") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
-              text (mode.blocks.length == 1 ? t("today.blockCountOne", count=mode.blocks.length) : t("today.blockCountMany", count=mode.blocks.length)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+              text (mode.blocks.length == 1 ? t("today.blockCountOne", count=mode.blocks.length) : t("today.blockCountMany", count=mode.blocks.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
             if mode.blocks.length == 0
               text t("modeDetail.emptyTemplates") font-size="0.875rem" color="text.secondary"
             else
               column gap=8
                 for b in mode.blocks key=b.id
-                  row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle"
-                    column flex="1 1 10rem" min-width=0 gap=2
+                  row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle"
+                    column flex="1 1 10rem" min-width=0 gap=4
                       text b.title font-size="0.875rem" font-weight=600 color="text.primary"
-                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.categoryLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.categoryLabel}`) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.categoryLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.categoryLabel}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                     button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=b.title)
                       image "symbol:delete"
 
@@ -271,10 +272,10 @@ component ModeDetailScreen
                   option t("modeDetail.noLinkedGoal") value=""
                   for g in goals key=g.id
                     option g.title value=g.id
-                input value=blockStart input=editBlockStart placeholder="09:00" aria-label=t("modeDetail.tmplStartAria") width="5rem" text-align="center" testId="tmpl-start-input"
-                input value=blockEnd input=editBlockEnd placeholder="10:00" aria-label=t("modeDetail.tmplEndAria") width="5rem" text-align="center" testId="tmpl-end-input"
-                button press=submitBlock disabled=(busy or blockTitle.trim() == "") appearance="none" background-color=(blockTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(blockTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="tmpl-add-btn"
-                  text t("modeDetail.addBlockBtn") font-size="0.875rem" font-weight=600
+                input value=blockStart input=editBlockStart placeholder="09:00" aria-label=t("modeDetail.tmplStartAria") flex="1 1 5rem" min-width=0 text-align="center" testId="tmpl-start-input"
+                input value=blockEnd input=editBlockEnd placeholder="10:00" aria-label=t("modeDetail.tmplEndAria") flex="1 1 5rem" min-width=0 text-align="center" testId="tmpl-end-input"
+                button press=submitBlock disabled=(busy or blockTitle.trim() == "") appearance="none" background-color=(blockTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(blockTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="tmpl-add-btn"
+                  text t("modeDetail.addBlockBtn") font-size="0.875rem" font-weight=500
               if errorText != ""
                 text errorText font-size="0.8125rem" color="signal.red"
 
@@ -300,7 +301,7 @@ component AddModeSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="add-mode-cancel"
           image "symbol:close"
         text t("addMode.title") role="heading"
-        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label=t("common.save") testId="add-mode-save"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="add-mode-save"
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`add-mode-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section

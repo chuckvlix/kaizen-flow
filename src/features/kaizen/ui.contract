@@ -62,8 +62,8 @@ component KaizenReflectionCard
         text t("kaizen.adjustLabel") font-size="0.8125rem" font-weight=600 color="text.secondary"
         input value=adjustDraft input=editAdjust placeholder=t("kaizen.adjustPlaceholder") aria-label=t("kaizen.adjustAria") testId="kaizen-adjust-input"
       row flex-wrap="wrap" gap=8 align-items="center"
-        button press=submit disabled=invalid appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=999 testId="kaizen-save-review"
-          text t("kaizen.saveReview") font-size="0.875rem" font-weight=600
+        button press=submit disabled=invalid appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="kaizen-save-review"
+          text t("kaizen.saveReview") font-size="0.875rem" font-weight=500
       if errorText != ""
         text errorText font-size="0.8125rem" color="signal.red"
 
@@ -93,20 +93,20 @@ component KaizenScreen
           // Week switcher strip
           row flex-wrap="wrap" align-items="center" justify-content="space-between" gap=8 padding="12px 16px" background-color="surface.card" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle"
             row align-items="center" gap=8 flex-wrap="wrap" min-width=0
-              button press=onPrevWeek aria-label=t("kaizen.prevWeekAria") testId="prev-week"
-                image "symbol:back"
+              button press=onPrevWeek appearance="none" padding=8 border-radius=8 background-color="surface.subtle" aria-label=t("kaizen.prevWeekAria") testId="prev-week"
+                image "symbol:back" color="text.primary"
               text t("kaizen.weekOf", week=view.weekStartKey) font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary" testId="week-label"
-              button press=onNextWeek aria-label=t("kaizen.nextWeekAria") testId="next-week"
-                image "symbol:forward"
+              button press=onNextWeek appearance="none" padding=8 border-radius=8 background-color="surface.subtle" aria-label=t("kaizen.nextWeekAria") testId="next-week"
+                image "symbol:forward-chevron" color="text.primary"
               if weekOffset != 0
-                button press=onResetWeek testId="jump-this-week"
-                  text t("common.thisWeek")
-            text `${view.weekStartKey} → ${view.weekEndKey}` font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                button press=onResetWeek appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" testId="jump-this-week"
+                  text t("common.thisWeek") font-size="0.8125rem" font-weight=500 color="text.primary"
+            text `${view.weekStartKey} → ${view.weekEndKey}` font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
 
           if failedRead
             EmptyState(symbol="symbol:alert", title=t("kaizen.loadErrorTitle"), message=t("kaizen.loadErrorMsg"))
-              button press=onReload testId="retry-kaizen"
-                text t("common.tryAgain")
+              button press=onReload appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="retry-kaizen"
+                text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
           else
             // Top KPI Bento row
             row flex-wrap="wrap" align-items="stretch" gap=16
@@ -117,12 +117,12 @@ component KaizenScreen
                 text t("kaizen.habitConsistency") font-size="0.8125rem" color="text.secondary"
                 text `${view.overallHabitPercent}%` font-family="Plus Jakarta Sans" font-weight=600 font-size="1.875rem" font-variant-numeric="tabular-nums" color="text.primary" testId="kaizen-habit-pct"
               column flex="1 1 180px" min-width=0 padding=20 gap=4 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
-                row align-items="center" gap=6
+                row align-items="center" gap=8
                   if view.overtimeBlocks > 0
                     row width=6 height=6 border-radius=999 background-color="signal.red"
                   text t("kaizen.overtimeLoad") font-size="0.8125rem" color="text.secondary"
                 text `${view.overtimeMinutes}m` font-family="Plus Jakarta Sans" font-weight=600 font-size="1.875rem" font-variant-numeric="tabular-nums" color=(view.overtimeBlocks > 0 ? "signal.red" : "text.primary") testId="kaizen-overtime-min"
-                text (view.overtimeBlocks == 1 ? t("today.blockCountOne", count=view.overtimeBlocks) : t("today.blockCountMany", count=view.overtimeBlocks)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                text (view.overtimeBlocks == 1 ? t("today.blockCountOne", count=view.overtimeBlocks) : t("today.blockCountMany", count=view.overtimeBlocks)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
 
             // Main Bento columns
             row flex-wrap="wrap" align-items="flex-start" gap=16
@@ -131,14 +131,14 @@ component KaizenScreen
                   text t("kaizen.weeklyGoals") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
                   for g in view.goals key=g.goalId
                     StatBar(label=g.title, value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
-                  text t("kaizen.dailyHabits") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" padding-top=6
+                  text t("kaizen.dailyHabits") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" padding-top=8
                   for h in view.habits key=h.habitId
                     StatBar(label=h.title, value=t("kaizen.habitDays", done=h.completedDays, target=h.targetDays), fraction=h.ratio, tint=some("surface.obsidian"))
                   row flex-wrap="wrap" gap=8 padding-top=4
-                    button press=onGoGoals testId="kaizen-go-goals"
-                      text t("kaizen.adjustGoals")
-                    button press=onGoModes testId="kaizen-go-modes"
-                      text t("kaizen.adjustModes")
+                    button press=onGoGoals appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" testId="kaizen-go-goals"
+                      text t("kaizen.adjustGoals") font-size="0.8125rem" font-weight=500 color="text.primary"
+                    button press=onGoModes appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" testId="kaizen-go-modes"
+                      text t("kaizen.adjustModes") font-size="0.8125rem" font-weight=500 color="text.primary"
 
               column flex="1 1 320px" min-width=0 gap=16
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="kaizen-friction-card"
@@ -146,7 +146,7 @@ component KaizenScreen
                     if view.frictions.length > 0
                       row width=8 height=8 border-radius=999 background-color="signal.red"
                     text t("kaizen.frictionSignals") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem"
-                  text t("kaizen.deviationCounts", moved=view.movedBlocks, partial=view.partialBlocks, skipped=view.skippedBlocks) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId="kaizen-deviation-counts"
+                  text t("kaizen.deviationCounts", moved=view.movedBlocks, partial=view.partialBlocks, skipped=view.skippedBlocks) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary" testId="kaizen-deviation-counts"
                   if view.frictions.length == 0
                     text t("kaizen.noFriction") font-size="0.875rem" color="text.secondary"
                   else

@@ -39,31 +39,33 @@ component GoalsScreen
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
         text t("goals.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
         link href=path("addGoal") aria-label=t("goals.newGoalAria") testId="add-goal"
-          image "symbol:add"
+          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="action.primary"
+            image "symbol:add" color="ink.on-action"
       scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap" padding="12px 16px" background-color="surface.card" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle"
-            column gap=2 min-width=0 flex="1 1 12rem"
+            column gap=4 min-width=0 flex="1 1 12rem"
               text t("goals.weeklyFocus") font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
               text t("goals.weekSubtitle", week=view.weekStartKey) font-size="0.8125rem" color="text.secondary"
-            text (view.goals.length == 1 ? t("goals.countOne", count=view.goals.length) : t("goals.countMany", count=view.goals.length)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+            text (view.goals.length == 1 ? t("goals.countOne", count=view.goals.length) : t("goals.countMany", count=view.goals.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
           if failedRead
             EmptyState(symbol="symbol:alert", title=t("goals.loadErrorTitle"), message=t("goals.loadErrorMsg"))
-              button press=onReload testId="retry-goals"
-                text t("common.tryAgain")
+              button press=onReload appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="retry-goals"
+                text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
           else if view.goals.length == 0 and not loading
             EmptyState(symbol="symbol:layers", title=t("goals.emptyTitle"), message=t("goals.emptyMsg"))
               link href=path("addGoal") testId="empty-add-goal"
-                text t("goals.createGoal")
+                row padding="8px 16px" border-radius=8 background-color="action.primary"
+                  text t("goals.createGoal") font-size="0.875rem" font-weight=500 color="ink.on-action"
           else
             row flex-wrap="wrap" align-items="stretch" gap=16
               for g in view.goals key=g.id
                 column flex="1 1 300px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId=`goal-card-${g.id}`
                   link href=path("goalDetail", g.id) testId=`goal-link-${g.id}`
-                    column width="100%" gap=10
+                    column width="100%" gap=12
                       row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-                        row padding="3px 10px" border-radius=999 background-color="surface.subtle"
-                          text g.areaLabel font-size="0.75rem" font-weight=600 color="text.primary"
+                        row padding="4px 8px" border-radius=999 background-color="surface.subtle"
+                          text g.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
                         text (g.hasMilestones ? t("goals.modeMilestones") : t("goals.modeWeekly")) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
                       text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
                       StatBar(label=t("goals.thisWeek"), value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
@@ -96,14 +98,15 @@ component GoalDetailScreen
           image "symbol:back"
         text goal.title role="heading" aria-level=2 flex=1 min-width=0 font-family="Plus Jakarta Sans"
         link href=path("editGoal", goal.id) aria-label=t("goalDetail.editAria") testId="edit-goal"
-          image "symbol:pencil"
+          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+            image "symbol:pencil" color="text.primary"
       scroll id=`goal-detail-${route}` flex=1 min-height=0
         column max-width="52rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-              row padding="3px 10px" border-radius=999 background-color="surface.subtle"
-                text goal.areaLabel font-size="0.75rem" font-weight=600 color="text.primary"
-              text (goal.targetUnit == "minutes" ? t("goalDetail.minPerWeek", count=goal.weeklyTarget) : (goal.weeklyTarget == 1 ? t("goalDetail.sessPerWeekOne", count=goal.weeklyTarget) : t("goalDetail.sessPerWeekMany", count=goal.weeklyTarget))) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+              row padding="4px 8px" border-radius=999 background-color="surface.subtle"
+                text goal.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
+              text (goal.targetUnit == "minutes" ? t("goalDetail.minPerWeek", count=goal.weeklyTarget) : (goal.weeklyTarget == 1 ? t("goalDetail.sessPerWeekOne", count=goal.weeklyTarget) : t("goalDetail.sessPerWeekMany", count=goal.weeklyTarget))) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
             StatBar(label=t("goalDetail.weeklyProgress"), value=`${goal.earnedLabel} / ${goal.targetLabel}`, fraction=goal.ratio, tint=some("surface.obsidian"))
             if goal.partialCount > 0
               text (goal.partialCount == 1 ? t("goalDetail.partialOne", count=goal.partialCount) : t("goalDetail.partialMany", count=goal.partialCount)) font-size="0.8125rem" color="text.secondary"
@@ -112,22 +115,24 @@ component GoalDetailScreen
             column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="milestones-card"
               row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                 text t("goalDetail.milestonesTitle") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem" color="text.primary"
-                text (goal.milestones.length == 1 ? t("goalDetail.stepOne", count=goal.milestones.length) : t("goalDetail.stepMany", count=goal.milestones.length)) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                text (goal.milestones.length == 1 ? t("goalDetail.stepOne", count=goal.milestones.length) : t("goalDetail.stepMany", count=goal.milestones.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
               if goal.milestones.length == 0
                 text t("goalDetail.emptyMilestones") font-size="0.875rem" color="text.secondary"
               else
                 column gap=8
                   for m in goal.milestones key=m.id
-                    row align-items="center" flex-wrap="wrap" gap=10 padding="10px 12px" border-radius=14 border-width=1 border-style="solid" border-color="border.subtle" background-color=(m.completed ? "surface.subtle" : "surface.card")
-                      button press=onToggleMilestone(m.id, not m.completed) disabled=busy aria-label=(m.completed ? t("goalDetail.markIncomplete", title=m.title) : t("goalDetail.completeItem", title=m.title))
-                        image (m.completed ? "symbol:checkmark" : "symbol:circle")
+                    row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color=(m.completed ? "surface.subtle" : "surface.card")
+                      button press=onToggleMilestone(m.id, not m.completed) disabled=busy appearance="none" padding=0 min-width=36 min-height=36 flex-shrink=0 background-color="transparent" display="flex" align-items="center" justify-content="center" aria-label=(m.completed ? t("goalDetail.markIncomplete", title=m.title) : t("goalDetail.completeItem", title=m.title))
+                        row min-width=24 min-height=24 padding=4 box-sizing="border-box" border-radius=999 display="flex" align-items="center" justify-content="center" background-color=(m.completed ? "action.primary" : "surface.card") border-width=(m.completed ? 0 : 1) border-style="solid" border-color="border.strong"
+                          if m.completed
+                            image "symbol:checkmark" color="ink.on-action" font-size="0.75rem"
                       text m.title flex="1 1 10rem" min-width=0 font-size="0.875rem" font-weight=(m.completed ? 400 : 500) color=(m.completed ? "text.secondary" : "text.primary")
                       button press=onDeleteMilestone(m.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=m.title)
                         image "symbol:delete"
               row flex-wrap="wrap" gap=8 align-items="center"
                 input value=draftMilestone input=editDraft submit=submitMilestone placeholder=t("goalDetail.newMilestonePlaceholder") aria-label=t("goalDetail.newMilestoneAria") flex="1 1 12rem" min-width=0 testId="new-milestone-input"
-                button press=submitMilestone disabled=(busy or draftMilestone.trim() == "") appearance="none" background-color=(draftMilestone.trim() == "" ? "surface.subtle" : "action.primary") color=(draftMilestone.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 14px" border-radius=999 testId="add-milestone-btn"
-                  text t("goalDetail.addStep") font-size="0.875rem" font-weight=600
+                button press=submitMilestone disabled=(busy or draftMilestone.trim() == "") appearance="none" background-color=(draftMilestone.trim() == "" ? "surface.subtle" : "action.primary") color=(draftMilestone.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-milestone-btn"
+                  text t("goalDetail.addStep") font-size="0.875rem" font-weight=500
               if errorText != ""
                 text errorText font-size="0.8125rem" color="signal.red"
 
@@ -178,7 +183,7 @@ component GoalFormSheet
         button id="back" press=onCancel aria-label=t("common.cancel") testId="goal-form-cancel"
           image "symbol:close"
         text (isEdit ? t("goalForm.editTitle") : t("goalForm.newTitle")) role="heading"
-        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="6px 12px" border-radius=999 disabled=invalid aria-label=t("common.save") testId="goal-form-save"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="goal-form-save"
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`goal-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
