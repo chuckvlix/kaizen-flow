@@ -1,12 +1,24 @@
 import { PostgrestClient } from '@supabase/postgrest-js';
 import type { Store } from '../../app.contract.d.ts';
 
+export function normalizeSupabaseConfig(
+  rawUrl?: string | null,
+  rawKey?: string | null,
+): { project: string; key: string } {
+  const project = (rawUrl ?? '').trim().replace(/\/+$/, '') || 'http://127.0.0.1:54321';
+  const key = (rawKey ?? '').trim() || 'anon-key';
+  return { project, key };
+}
+
 // Declared settings in app.json `env`: inlined at build; neither is a secret.
-export const PROJECT = import.meta.env.SUPABASE_URL ?? 'http://127.0.0.1:54321';
-const KEY = import.meta.env.SUPABASE_KEY ?? 'anon-key';
+const RAW_PROJECT = import.meta.env.SUPABASE_URL ?? 'http://127.0.0.1:54321';
+const RAW_KEY = import.meta.env.SUPABASE_KEY ?? 'anon-key';
+const NORMALIZED_CONFIG = normalizeSupabaseConfig(RAW_PROJECT, RAW_KEY);
+export const PROJECT = NORMALIZED_CONFIG.project;
+const KEY = NORMALIZED_CONFIG.key;
 export const SESSION = 'supabase.session';
 
-export const supabaseGrants = `net.fetch ${PROJECT}\nsecret.keep ${SESSION}`;
+export const supabaseGrants = `net.fetch ${RAW_PROJECT}\nsecret.keep ${SESSION}`;
 
 export interface SupabaseUser {
   id: string;

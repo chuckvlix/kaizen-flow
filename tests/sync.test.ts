@@ -1,13 +1,14 @@
 import { Database as BunSqlite } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { SQLCommand, SQLExecution, SQLRows, SQLValue, Store } from '../app.contract.d.ts';
-import { ensureSeeded, getOrCreateDaySchedule, listDayModes, listGoalMilestones, listGoals, listHabits, saveKaizenReview, toggleHabitLog, updateBlockStatus } from '../src/db/repo.ts';
+import { ensureSeeded, createGoal, getOrCreateDaySchedule, listDayModes, listGoalMilestones, listGoals, listHabits, saveKaizenReview, toggleHabitLog, updateBlockStatus } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import {
   AuthError,
   PROJECT,
   SESSION,
   createSupabaseDb,
+  normalizeSupabaseConfig,
   session,
   signInWithPassword,
   signOut,
@@ -22,6 +23,7 @@ import {
   createPostgrestSyncClient,
   getSyncMeta,
   getTableCursor,
+  setTableCursors,
   syncWithCloud,
   tableCursorKey,
   type RemoteSyncClient,
@@ -1030,5 +1032,97 @@ describe('Offline-first LWW sync engine', () => {
     } finally {
       db.raw.close();
     }
+  });
+
+  test('dirty guest on second device prunes untouched starter rows and pushes only genuine edits', async () => {
+    const db1 = createMemoryDb();
+    const db2 = createMemoryDb();
+    const remote = new InMemoryRemoteSync();
+
+    try {
+      await migrateDb(db1.adapter);
+      await migrateDb(db2.adapter);
+
+      // Device 1 sets up cloud account.
+      await ensureSeeded(db1.adapter, 1000);
+      await getOrCreateDaySchedule(db1.adapter, '2026-12-16', 1100);
+      await syncWithCloud(db1.adapter, remote, 'user-1', 1200);
+
+      const expectedModes = remote.tables.get('day_modes')!.size;
+      const expectedGoals = remote.tables.get('goals')!.size;
+      const expectedMilestones = remote.tables.get('goal_milestones')!.size;
+      const expectedHabits = remote.tables.get('habits')!.size;
+      const expectedBlocks = remote.tables.get('day_blocks')!.size;
+
+      // Device 2 opens offline (auto-seeds + materializes today) and adds 1 custom goal.
+      await ensureSeeded(db2.adapter, 2000);
+      await getOrCreateDaySchedule(db2.adapter, '2026-12-16', 2100);
+      const customGoal = await createGoal(
+        db2.adapter,
+        { title: 'Offline Custom Goal', area: 'personal', targetUnit: 'sessions', weeklyTarget: 3, hasMilestones: false },
+        2200,
+      );
+
+      // Signing into user-1 must prune untouched starter rows and push ONLY the custom goal.
+      const report = await syncWithCloud(db2.adapter, remote, 'user-1', 2300);
+      expect(report.pushed).toBe(1);
+      expect(report.pendingRemaining).toBe(0);
+      expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
+      expect(remote.tables.get('goals')!.size).toBe(expectedGoals + 1);
+      expect(remote.tables.get('goals')!.has(customGoal.id)).toBe(true);
+      expect(remote.tables.get('goal_milestones')!.size).toBe(expectedMilestones);
+      expect(remote.tables.get('habits')!.size).toBe(expectedHabits);
+      expect(remote.tables.get('day_blocks')!.size).toBe(expectedBlocks);
+    } finally {
+      db1.raw.close();
+      db2.raw.close();
+    }
+  });
+
+  test('setTableCursors is monotonic and never regresses a higher existing cursor', async () => {
+    const db = createMemoryDb();
+    try {
+      await migrateDb(db.adapter);
+      const high = {
+        day_modes: 10,
+        goals: 25,
+        mode_blocks: 3,
+        goal_milestones: 4,
+        day_instances: 5,
+        day_blocks: 12,
+        habits: 6,
+        habit_logs: 7,
+        kaizen_reviews: 8,
+      };
+      await setTableCursors(db.adapter, high);
+      await setTableCursors(db.adapter, { ...high, goals: 5, day_blocks: 1 });
+      expect(await getTableCursor(db.adapter, 'goals')).toBe(25);
+      expect(await getTableCursor(db.adapter, 'day_blocks')).toBe(12);
+    } finally {
+      db.raw.close();
+    }
+  });
+
+  test('normalizeSupabaseConfig trims whitespace, strips trailing slashes, and guards empty strings', () => {
+    expect(normalizeSupabaseConfig('  https://demo.supabase.co///  ', '  sb-key  ')).toEqual({
+      project: 'https://demo.supabase.co',
+      key: 'sb-key',
+    });
+    expect(normalizeSupabaseConfig('   ', '')).toEqual({
+      project: 'http://127.0.0.1:54321',
+      key: 'anon-key',
+    });
+  });
+
+  test('additive Postgres migration creates missing FK indexes and tightens sync_seq grant', () => {
+    const sql = readFileSync(
+      join(import.meta.dir, '..', 'supabase', 'migrations', '20261219000001_add_fk_indexes_and_tighten_seq_grant.sql'),
+      'utf8',
+    ).toLowerCase();
+    expect(sql).toContain('idx_mode_blocks_goal');
+    expect(sql).toContain('idx_day_instances_mode');
+    expect(sql).toContain('idx_day_blocks_goal');
+    expect(sql).toContain('idx_habit_logs_habit');
+    expect(sql).toContain('revoke select on sequence public.sync_seq from authenticated');
   });
 });

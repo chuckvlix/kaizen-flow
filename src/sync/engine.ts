@@ -122,7 +122,7 @@ export async function setTableCursors(
 ): Promise<void> {
   const commands: SQLCommand[] = SYNC_TABLES.map((table) => ({
     sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          ON CONFLICT(key) DO UPDATE SET value = CAST(MAX(CAST(sync_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)`,
     params: [tableCursorKey(table), String(cursors[table] ?? 0)],
   }));
   await db.transaction(commands);
@@ -159,6 +159,7 @@ function buildResetLocalCommands(): SQLCommand[] {
       sql: `INSERT INTO sync_meta (key, value) VALUES ('last_synced_at', '0')
             ON CONFLICT(key) DO UPDATE SET value = '0'`,
     },
+    { sql: `DELETE FROM sync_meta WHERE key IN ('seed_row_ids', 'seed_created_at')` },
   ];
 }
 
@@ -175,6 +176,138 @@ function buildWipeCommands(userId: string): SQLCommand[] {
       params: [userId],
     },
   ];
+}
+
+interface SeedRowIds {
+  day_modes?: string[];
+  goals?: string[];
+  mode_blocks?: string[];
+  goal_milestones?: string[];
+  habits?: string[];
+}
+
+function sqlPlaceholders(count: number): string {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
+/**
+ * Remove untouched auto-seeded starter rows (and untouched materialized day rows)
+ * before claiming a dirty guest's local edits into an existing cloud account.
+ */
+export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
+  const rawIds = await getSyncMeta(db, 'seed_row_ids');
+  const rawCreatedAt = await getSyncMeta(db, 'seed_created_at');
+  if (!rawIds || !rawCreatedAt) return;
+
+  const seedCreatedAt = Number(rawCreatedAt);
+  if (!Number.isFinite(seedCreatedAt)) return;
+
+  let seedIds: SeedRowIds;
+  try {
+    seedIds = JSON.parse(rawIds) as SeedRowIds;
+  } catch {
+    return;
+  }
+
+  const dayModeIds = Array.isArray(seedIds.day_modes) ? seedIds.day_modes : [];
+  const goalIds = Array.isArray(seedIds.goals) ? seedIds.goals : [];
+  const modeBlockIds = Array.isArray(seedIds.mode_blocks) ? seedIds.mode_blocks : [];
+  const milestoneIds = Array.isArray(seedIds.goal_milestones) ? seedIds.goal_milestones : [];
+  const habitIds = Array.isArray(seedIds.habits) ? seedIds.habits : [];
+
+  const commands: SQLCommand[] = [];
+
+  if (modeBlockIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM day_blocks
+            WHERE user_id IS NULL
+              AND source_mode_block_id IN (${sqlPlaceholders(modeBlockIds.length)})
+              AND status = 'planned'
+              AND actual_minutes = 0
+              AND moved_to_date IS NULL
+              AND friction_tag IS NULL
+              AND friction_note = ''
+              AND is_overtime = 0
+              AND deleted_at IS NULL`,
+      params: modeBlockIds,
+    });
+  }
+
+  commands.push({
+    sql: `DELETE FROM day_instances
+          WHERE user_id IS NULL
+            AND shutdown_completed_at IS NULL
+            AND reflection_note = ''
+            AND deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM day_blocks b WHERE b.date_key = day_instances.date_key)`,
+  });
+
+  if (modeBlockIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM mode_blocks
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(modeBlockIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL`,
+      params: [...modeBlockIds, seedCreatedAt],
+    });
+  }
+
+  if (milestoneIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM goal_milestones
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(milestoneIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL`,
+      params: [...milestoneIds, seedCreatedAt],
+    });
+  }
+
+  if (habitIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM habits
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(habitIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM habit_logs hl WHERE hl.habit_id = habits.id)`,
+      params: [...habitIds, seedCreatedAt],
+    });
+  }
+
+  if (goalIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM goals
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(goalIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM goal_milestones gm WHERE gm.goal_id = goals.id)
+              AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.goal_id = goals.id)
+              AND NOT EXISTS (SELECT 1 FROM day_blocks db2 WHERE db2.goal_id = goals.id)`,
+      params: [...goalIds, seedCreatedAt],
+    });
+  }
+
+  if (dayModeIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM day_modes
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(dayModeIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.mode_id = day_modes.id)
+              AND NOT EXISTS (SELECT 1 FROM day_instances di WHERE di.mode_id = day_modes.id)`,
+      params: [...dayModeIds, seedCreatedAt],
+    });
+  }
+
+  commands.push({
+    sql: `DELETE FROM sync_meta WHERE key IN ('seed_row_ids', 'seed_created_at')`,
+  });
+
+  await db.transaction(commands);
 }
 
 /** Clear all local user rows, sync cursors, and account ownership metadata on sign-out. */
@@ -333,7 +466,7 @@ async function applyRemoteTableRows(
   if (persistCursor && maxSyncSeq > currentMaxSyncSeq) {
     commands.push({
       sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+            ON CONFLICT(key) DO UPDATE SET value = CAST(MAX(CAST(sync_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)`,
       params: [tableCursorKey(table), String(maxSyncSeq)],
     });
   }
@@ -394,7 +527,7 @@ export async function syncWithCloud(
   const previousOwner = await getSyncMeta(db, 'owner_user_id');
   const guestPristine = await getSyncMeta(db, 'guest_pristine');
 
-  if (!previousOwner && guestPristine === '1') {
+  if (!previousOwner) {
     const prefetched = new Map<SyncTable, RemoteRow[]>();
     const prefetchedCursors = createEmptyTableCursors();
     let hasRemoteData = false;
@@ -414,7 +547,7 @@ export async function syncWithCloud(
       }
     }
 
-    if (hasRemoteData) {
+    if (guestPristine === '1' && hasRemoteData) {
       await db.transaction(buildWipeCommands(userId));
       const { pulled } = await applyRemoteSnapshot(db, prefetched, createEmptyTableCursors());
       await setTableCursors(db, prefetchedCursors);
@@ -422,6 +555,28 @@ export async function syncWithCloud(
       const pendingRemaining = await countPendingChanges(db);
       return {
         pushed: 0,
+        pulled,
+        pendingRemaining,
+        lastSyncedAt: nowMs,
+      };
+    }
+
+    if (hasRemoteData) {
+      await pruneUntouchedSeedRows(db);
+      await prepareLocalOwner(db, userId);
+      const prePull = await applyRemoteSnapshot(db, prefetched, createEmptyTableCursors());
+      await setTableCursors(db, prefetchedCursors);
+      const pushed = await pushPendingChanges(db, remote, userId);
+      let pulled = prePull.pulled;
+      if (pushed > 0) {
+        const postPull = await pullRemoteChanges(db, remote, prefetchedCursors);
+        await setTableCursors(db, postPull.cursors);
+        pulled += postPull.pulled;
+      }
+      await setSyncMeta(db, 'last_synced_at', String(nowMs));
+      const pendingRemaining = await countPendingChanges(db);
+      return {
+        pushed,
         pulled,
         pendingRemaining,
         lastSyncedAt: nowMs,
