@@ -89,6 +89,53 @@ describe('SQLite schema, seeding & repository operations', () => {
 
       const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
       expect(Number(modeCount.rows[0][0])).toBe(2);
+
+      const pristineRow = await adapter.query(
+        `SELECT value FROM sync_meta WHERE key = 'guest_pristine'`,
+      );
+      expect(String(pristineRow.rows[0][0])).toBe('1');
+
+      // Automatic day materialization must keep guest_pristine = '1'
+      await getOrCreateDaySchedule(adapter, '2026-12-16', 1500);
+      const stillPristine = await adapter.query(
+        `SELECT value FROM sync_meta WHERE key = 'guest_pristine'`,
+      );
+      expect(String(stillPristine.rows[0][0])).toBe('1');
+
+      // Explicit user mutation must flip guest_pristine = '0'
+      await createGoal(
+        adapter,
+        {
+          title: 'Dirty Guest Goal',
+          area: 'study',
+          targetUnit: 'minutes',
+          weeklyTarget: 60,
+          hasMilestones: false,
+        },
+        1600,
+      );
+      const dirtyRow = await adapter.query(
+        `SELECT value FROM sync_meta WHERE key = 'guest_pristine'`,
+      );
+      expect(String(dirtyRow.rows[0][0])).toBe('0');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('ensureSeeded skips inserting unowned starter rows when owner_user_id is already set', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await adapter.execute(
+        `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', 'user-1')`,
+      );
+
+      const seeded = await ensureSeeded(adapter, 1000);
+      expect(seeded).toBe(false);
+
+      const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
+      expect(Number(modeCount.rows[0][0])).toBe(0);
     } finally {
       raw.close();
     }
@@ -313,6 +360,102 @@ describe('SQLite schema, seeding & repository operations', () => {
       const review = (await getKaizenReview(adapter, '2026-12-14'))!;
       expect(review.keep_note).toBe('Morning deep work + hydration worked well');
       expect(review.sync_state).toBe('pending');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('JD-S2: revives soft-deleted day_instances and kaizen_reviews without UNIQUE constraint crash', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      await adapter.execute(
+        `INSERT INTO day_instances (id, user_id, date_key, mode_id, shutdown_minute, shutdown_completed_at, reflection_note, updated_at, deleted_at, sync_state)
+         VALUES ('tombstone-day-1', 'user-1', '2026-12-21', NULL, 1140, NULL, '', 500, 500, 'synced')`,
+      );
+      await adapter.execute(
+        `INSERT INTO kaizen_reviews (id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state)
+         VALUES ('tombstone-review-1', 'user-1', '2026-12-21', 'old', 'old', 500, 500, 500, 'synced')`,
+      );
+
+      const day = await getOrCreateDaySchedule(adapter, '2026-12-21', 2000);
+      expect(day.instance.id).toBe('tombstone-day-1');
+      expect(day.instance.deleted_at).toBeNull();
+      expect(day.instance.sync_state).toBe('pending');
+
+      const revivedReview = await saveKaizenReview(
+        adapter,
+        '2026-12-21',
+        'Keep steady cadence',
+        'Protect mornings',
+        2100,
+      );
+      expect(revivedReview.id).toBe('tombstone-review-1');
+      expect(revivedReview.deleted_at).toBeNull();
+      expect(revivedReview.sync_state).toBe('pending');
+      expect(revivedReview.keep_note).toBe('Keep steady cadence');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('JD-S3: prevents duplicate moved blocks, rejects same-day or third-day re-move, and clears stale moved_to_date', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      const wednesday = await getOrCreateDaySchedule(adapter, '2026-12-16', 2000);
+      const exercise = wednesday.blocks.find((b) => b.category === 'exercise')!;
+
+      // Rejects impossible calendar date and same-day move.
+      await expect(
+        moveBlockToDate(adapter, exercise.id, '2026-02-30', null, '', 2100),
+      ).rejects.toThrow('Non-existent calendar date');
+      await expect(
+        moveBlockToDate(adapter, exercise.id, '2026-12-16', null, '', 2100),
+      ).rejects.toThrow('Target date must be different');
+
+      // First move creates one ad-hoc target copy on 2026-12-17 (in addition to Thursday's template block).
+      const movedTarget = await moveBlockToDate(adapter, exercise.id, '2026-12-17', 'unexpected_errand', 'First', 2200);
+      const countAfterFirstMove = Number(
+        (await adapter.query(`SELECT COUNT(*) FROM day_blocks WHERE date_key = '2026-12-17' AND title = ? AND source_mode_block_id IS NULL`, [exercise.title])).rows[0][0],
+      );
+      expect(countAfterFirstMove).toBe(1);
+      expect(movedTarget.source_mode_block_id).toBeNull();
+
+      // Re-saving same moved block with same moved_to_date updates friction metadata without duplicating.
+      const resaved = await moveBlockToDate(
+        adapter,
+        exercise.id,
+        '2026-12-17',
+        'low_energy',
+        'Updated note',
+        2300,
+      );
+      expect(resaved.id).toBe(exercise.id);
+      expect(resaved.friction_tag).toBe('low_energy');
+      expect(resaved.friction_note).toBe('Updated note');
+      const countAfterResave = Number(
+        (await adapter.query(`SELECT COUNT(*) FROM day_blocks WHERE date_key = '2026-12-17' AND title = ? AND source_mode_block_id IS NULL`, [exercise.title])).rows[0][0],
+      );
+      expect(countAfterResave).toBe(1);
+
+      // Rejects re-moving an already-moved source block to a third date.
+      await expect(
+        moveBlockToDate(adapter, exercise.id, '2026-12-18', null, '', 2400),
+      ).rejects.toThrow('already been moved');
+
+      // Resetting status away from 'moved' clears stale moved_to_date.
+      await updateBlockStatus(adapter, exercise.id, 'done', null, null, '', 2500);
+      const resetRow = await adapter.query(
+        `SELECT status, moved_to_date FROM day_blocks WHERE id = ?`,
+        [exercise.id],
+      );
+      expect(String(resetRow.rows[0][0])).toBe('done');
+      expect(resetRow.rows[0][1]).toBeNull();
     } finally {
       raw.close();
     }

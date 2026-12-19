@@ -6,6 +6,7 @@ import {
   getIsoWeekDates,
   getIsoWeekStart,
   getWeekday,
+  parseDateKey,
 } from '../src/domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
 import {
@@ -43,6 +44,12 @@ describe('dates utilities', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(formatMinute(8 * 60 + 30)).toBe('08:30');
     expect(blockDurationMinutes(510, 630)).toBe(120);
+  });
+
+  test('JD-S3: parseDateKey rejects non-existent calendar dates', () => {
+    expect(() => parseDateKey('2026-02-30')).toThrow('Non-existent calendar date');
+    expect(() => parseDateKey('2026-02-29')).toThrow('Non-existent calendar date');
+    expect(() => parseDateKey('2024-02-29')).not.toThrow();
   });
 });
 

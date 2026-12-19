@@ -1,5 +1,5 @@
 import type { SQLCommand, SQLValue } from '../../app.contract.d.ts';
-import { blockDurationMinutes, getIsoWeekDates } from '../domain/dates.ts';
+import { blockDurationMinutes, getIsoWeekDates, parseDateKey } from '../domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../domain/kaizen.ts';
 import {
   createDayInstance,
@@ -217,12 +217,23 @@ function insertDayBlockCommand(b: DayBlock): SQLCommand {
   };
 }
 
-/** Seed starter Day Modes, Goals, Milestones, and Habits once when the database is empty. */
+const MARK_GUEST_DIRTY_CMD: SQLCommand = {
+  sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '0')
+        ON CONFLICT(key) DO UPDATE SET value = '0'`,
+};
+
+/** Seed starter Day Modes, Goals, Milestones, and Habits once when the database is empty and unowned. */
 export async function ensureSeeded(
   db: DbAdapter,
   nowMs: number,
   nextId: IdGenerator = defaultIdGenerator,
 ): Promise<boolean> {
+  const ownerRes = await db.query(
+    `SELECT value FROM sync_meta WHERE key = 'owner_user_id' LIMIT 1`,
+  );
+  const ownerUserId = ownerRes.rows[0] ? asString(ownerRes.rows[0][0]) : '';
+  if (ownerUserId.length > 0) return false;
+
   const existing = await db.query('SELECT COUNT(*) FROM day_modes');
   if (asNumber(existing.rows[0]?.[0]) > 0) return false;
 
@@ -330,6 +341,11 @@ export async function ensureSeeded(
     });
   }
 
+  commands.push({
+    sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '1')
+          ON CONFLICT(key) DO UPDATE SET value = '1'`,
+  });
+
   await db.transaction(commands);
   return true;
 }
@@ -424,6 +440,10 @@ export async function getOrCreateDaySchedule(
   let instance = await getDayInstanceRow(db, dateKey);
 
   if (!instance) {
+    const existingAny = await db.query(
+      `SELECT id FROM day_instances WHERE date_key = ? LIMIT 1`,
+      [dateKey],
+    );
     const modes = await listDayModes(db);
     const chosenMode = selectModeForDate(modes, dateKey);
     const modeBlocks = chosenMode ? await listModeBlocks(db, chosenMode.id) : [];
@@ -431,7 +451,20 @@ export async function getOrCreateDaySchedule(
     instance = createDayInstance(dateKey, chosenMode, nowMs, nextId, userId);
     const blocks = materializeDayBlocks(modeBlocks, dateKey, nowMs, nextId, userId);
 
-    const commands: SQLCommand[] = [insertDayInstanceCommand(instance)];
+    const commands: SQLCommand[] = [];
+    if (existingAny.rows[0]) {
+      const revivedId = asString(existingAny.rows[0][0]);
+      instance = { ...instance, id: revivedId };
+      commands.push({
+        sql: `UPDATE day_instances
+              SET user_id = COALESCE(user_id, ?), mode_id = ?, shutdown_minute = ?, shutdown_completed_at = NULL,
+                  reflection_note = '', updated_at = ?, deleted_at = NULL, sync_state = 'pending'
+              WHERE id = ?`,
+        params: [userId, instance.mode_id, instance.shutdown_minute, nowMs, revivedId],
+      });
+    } else {
+      commands.push(insertDayInstanceCommand(instance));
+    }
     for (const block of blocks) {
       commands.push(insertDayBlockCommand(block));
     }
@@ -491,6 +524,7 @@ export async function switchDayMode(
   for (const block of createdBlocks) {
     commands.push(insertDayBlockCommand(block));
   }
+  commands.push(MARK_GUEST_DIRTY_CMD);
 
   await db.transaction(commands);
 }
@@ -524,12 +558,16 @@ export async function updateBlockStatus(
         ? Math.max(0, actualMinutes ?? 0)
         : 0;
 
-  await db.execute(
-    `UPDATE day_blocks
-     SET status = ?, actual_minutes = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ?`,
-    [status, resolvedActual, frictionTag, frictionNote, nowMs, blockId],
-  );
+  const movedToDateSql = status === 'moved' ? 'moved_to_date' : 'NULL';
+  await db.transaction([
+    {
+      sql: `UPDATE day_blocks
+            SET status = ?, actual_minutes = ?, moved_to_date = ${movedToDateSql}, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ?`,
+      params: [status, resolvedActual, frictionTag, frictionNote, nowMs, blockId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Reschedule an existing block's start and end minute within the same calendar date. */
@@ -545,15 +583,22 @@ export async function rescheduleBlockTime(
   if (startMinute < 0 || startMinute >= 1440 || endMinute <= startMinute || endMinute > 1440) {
     throw new Error('End time must be after start time within the same day.');
   }
-  const res = await db.execute(
-    `UPDATE day_blocks
-     SET start_minute = ?, end_minute = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [startMinute, endMinute, frictionTag, frictionNote, nowMs, blockId],
+  const existing = await db.query(
+    `SELECT 1 FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [blockId],
   );
-  if (res.changes === 0) {
+  if (!existing.rows[0]) {
     throw new Error(`DayBlock not found: "${blockId}"`);
   }
+  await db.transaction([
+    {
+      sql: `UPDATE day_blocks
+            SET start_minute = ?, end_minute = ?, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [startMinute, endMinute, frictionTag, frictionNote, nowMs, blockId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /**
@@ -571,6 +616,9 @@ export async function moveBlockToDate(
   nextId: IdGenerator = defaultIdGenerator,
   targetStartMinute?: number,
 ): Promise<DayBlock> {
+  // Validates strict calendar existence (rejects e.g. 2026-02-30).
+  parseDateKey(targetDateKey);
+
   const res = await db.query(
     `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
             status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
@@ -581,6 +629,32 @@ export async function moveBlockToDate(
     throw new Error(`DayBlock not found: "${blockId}"`);
   }
   const sourceBlock = mapDayBlock(res.rows[0]);
+
+  if (targetDateKey === sourceBlock.date_key) {
+    throw new Error('Target date must be different from the current block date.');
+  }
+
+  if (sourceBlock.status === 'moved') {
+    if (targetDateKey === sourceBlock.moved_to_date) {
+      await db.transaction([
+        {
+          sql: `UPDATE day_blocks
+                SET friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+                WHERE id = ?`,
+          params: [frictionTag, frictionNote, nowMs, sourceBlock.id],
+        },
+        MARK_GUEST_DIRTY_CMD,
+      ]);
+      return {
+        ...sourceBlock,
+        friction_tag: frictionTag,
+        friction_note: frictionNote,
+        updated_at: nowMs,
+        sync_state: 'pending',
+      };
+    }
+    throw new Error('This block has already been moved. Edit or move the block on the destination day instead.');
+  }
 
   // Materialize target date first if it has not been opened yet.
   await getOrCreateDaySchedule(db, targetDateKey, nowMs, nextId, sourceBlock.user_id);
@@ -611,6 +685,7 @@ export async function moveBlockToDate(
       ],
     },
     insertDayBlockCommand(createdTarget),
+    MARK_GUEST_DIRTY_CMD,
   ]);
 
   return createdTarget;
@@ -659,7 +734,7 @@ export async function addAdHocBlock(
     sync_state: 'pending',
   };
 
-  await db.transaction([insertDayBlockCommand(block)]);
+  await db.transaction([insertDayBlockCommand(block), MARK_GUEST_DIRTY_CMD]);
   return block;
 }
 
@@ -669,12 +744,15 @@ export async function completeDayShutdown(
   dateKey: string,
   nowMs: number,
 ): Promise<void> {
-  await db.execute(
-    `UPDATE day_instances
-     SET shutdown_completed_at = ?, updated_at = ?, sync_state = 'pending'
-     WHERE date_key = ? AND deleted_at IS NULL`,
-    [nowMs, nowMs, dateKey],
-  );
+  await db.transaction([
+    {
+      sql: `UPDATE day_instances
+            SET shutdown_completed_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE date_key = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, dateKey],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Toggle a lightweight unscheduled habit for a specific date. */
@@ -694,20 +772,26 @@ export async function toggleHabitLog(
 
   if (existing.rows[0]) {
     const logId = asString(existing.rows[0][0]);
-    await db.execute(
-      `UPDATE habit_logs
-       SET completed = ?, deleted_at = NULL, updated_at = ?, sync_state = 'pending'
-       WHERE id = ?`,
-      [Number(completed), nowMs, logId],
-    );
+    await db.transaction([
+      {
+        sql: `UPDATE habit_logs
+              SET completed = ?, deleted_at = NULL, updated_at = ?, sync_state = 'pending'
+              WHERE id = ?`,
+        params: [Number(completed), nowMs, logId],
+      },
+      MARK_GUEST_DIRTY_CMD,
+    ]);
     return;
   }
 
-  await db.execute(
-    `INSERT INTO habit_logs (id, user_id, habit_id, date_key, completed, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, 'pending')`,
-    [nextId(), userId, habitId, dateKey, Number(completed), nowMs],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO habit_logs (id, user_id, habit_id, date_key, completed, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [nextId(), userId, habitId, dateKey, Number(completed), nowMs],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Load and aggregate weekly Goal, Habit, Overtime, and Kaizen friction metrics for an ISO week. */
@@ -784,20 +868,23 @@ export async function createGoal(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
-    [
-      goal.id,
-      goal.user_id,
-      goal.title,
-      goal.area,
-      goal.target_unit,
-      goal.weekly_target,
-      Number(goal.has_milestones),
-      goal.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+      params: [
+        goal.id,
+        goal.user_id,
+        goal.title,
+        goal.area,
+        goal.target_unit,
+        goal.weekly_target,
+        Number(goal.has_milestones),
+        goal.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return goal;
 }
 
@@ -808,25 +895,32 @@ export async function updateGoal(
   input: GoalInput & { archived: boolean },
   nowMs: number,
 ): Promise<void> {
-  const res = await db.execute(
-    `UPDATE goals
-     SET title = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
-         updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [
-      input.title,
-      input.area,
-      input.targetUnit,
-      Math.max(1, Math.round(input.weeklyTarget)),
-      Number(input.hasMilestones),
-      Number(input.archived),
-      nowMs,
-      goalId,
-    ],
+  const existing = await db.query(
+    `SELECT 1 FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [goalId],
   );
-  if (res.changes === 0) {
+  if (!existing.rows[0]) {
     throw new Error(`Goal not found: "${goalId}"`);
   }
+  await db.transaction([
+    {
+      sql: `UPDATE goals
+            SET title = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
+                updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [
+        input.title,
+        input.area,
+        input.targetUnit,
+        Math.max(1, Math.round(input.weeklyTarget)),
+        Number(input.hasMilestones),
+        Number(input.archived),
+        nowMs,
+        goalId,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Append an ordered milestone to a goal. */
@@ -854,18 +948,21 @@ export async function addGoalMilestone(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 'pending')`,
-    [
-      milestone.id,
-      milestone.user_id,
-      milestone.goal_id,
-      milestone.title,
-      milestone.sort_order,
-      milestone.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 'pending')`,
+      params: [
+        milestone.id,
+        milestone.user_id,
+        milestone.goal_id,
+        milestone.title,
+        milestone.sort_order,
+        milestone.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return milestone;
 }
 
@@ -876,12 +973,15 @@ export async function toggleGoalMilestone(
   completed: boolean,
   nowMs: number,
 ): Promise<void> {
-  await db.execute(
-    `UPDATE goal_milestones
-     SET completed_at = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [completed ? nowMs : null, nowMs, milestoneId],
-  );
+  await db.transaction([
+    {
+      sql: `UPDATE goal_milestones
+            SET completed_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [completed ? nowMs : null, nowMs, milestoneId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Soft-delete a goal milestone for cross-device sync. */
@@ -890,12 +990,15 @@ export async function deleteGoalMilestone(
   milestoneId: string,
   nowMs: number,
 ): Promise<void> {
-  await db.execute(
-    `UPDATE goal_milestones
-     SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [nowMs, nowMs, milestoneId],
-  );
+  await db.transaction([
+    {
+      sql: `UPDATE goal_milestones
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, milestoneId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 export interface DayModeInput {
@@ -928,19 +1031,22 @@ export async function createDayMode(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO day_modes (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, 'pending')`,
-    [
-      mode.id,
-      mode.user_id,
-      mode.name,
-      mode.shutdown_minute,
-      JSON.stringify(mode.weekdays),
-      mode.sort_order,
-      mode.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO day_modes (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, 'pending')`,
+      params: [
+        mode.id,
+        mode.user_id,
+        mode.name,
+        mode.shutdown_minute,
+        JSON.stringify(mode.weekdays),
+        mode.sort_order,
+        mode.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return mode;
 }
 
@@ -951,15 +1057,22 @@ export async function updateDayMode(
   input: DayModeInput,
   nowMs: number,
 ): Promise<void> {
-  const res = await db.execute(
-    `UPDATE day_modes
-     SET name = ?, shutdown_minute = ?, weekdays_json = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [input.name, input.shutdownMinute, JSON.stringify(input.weekdays), nowMs, modeId],
+  const existing = await db.query(
+    `SELECT 1 FROM day_modes WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [modeId],
   );
-  if (res.changes === 0) {
+  if (!existing.rows[0]) {
     throw new Error(`DayMode not found: "${modeId}"`);
   }
+  await db.transaction([
+    {
+      sql: `UPDATE day_modes
+            SET name = ?, shutdown_minute = ?, weekdays_json = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [input.name, input.shutdownMinute, JSON.stringify(input.weekdays), nowMs, modeId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 export interface ModeBlockInput {
@@ -998,22 +1111,25 @@ export async function addModeBlock(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO mode_blocks (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
-    [
-      block.id,
-      block.user_id,
-      block.mode_id,
-      block.title,
-      block.category,
-      block.start_minute,
-      block.end_minute,
-      block.goal_id,
-      block.sort_order,
-      block.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO mode_blocks (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [
+        block.id,
+        block.user_id,
+        block.mode_id,
+        block.title,
+        block.category,
+        block.start_minute,
+        block.end_minute,
+        block.goal_id,
+        block.sort_order,
+        block.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return block;
 }
 
@@ -1023,12 +1139,15 @@ export async function deleteModeBlock(
   modeBlockId: string,
   nowMs: number,
 ): Promise<void> {
-  await db.execute(
-    `UPDATE mode_blocks
-     SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [nowMs, nowMs, modeBlockId],
-  );
+  await db.transaction([
+    {
+      sql: `UPDATE mode_blocks
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, modeBlockId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Create a lightweight unscheduled daily habit. */
@@ -1055,18 +1174,21 @@ export async function createHabit(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO habits (id, user_id, title, weekly_target_days, sort_order, archived, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
-    [
-      habit.id,
-      habit.user_id,
-      habit.title,
-      habit.weekly_target_days,
-      habit.sort_order,
-      habit.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO habits (id, user_id, title, weekly_target_days, sort_order, archived, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+      params: [
+        habit.id,
+        habit.user_id,
+        habit.title,
+        habit.weekly_target_days,
+        habit.sort_order,
+        habit.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return habit;
 }
 
@@ -1076,12 +1198,15 @@ export async function archiveHabit(
   habitId: string,
   nowMs: number,
 ): Promise<void> {
-  await db.execute(
-    `UPDATE habits
-     SET archived = 1, updated_at = ?, sync_state = 'pending'
-     WHERE id = ? AND deleted_at IS NULL`,
-    [nowMs, habitId],
-  );
+  await db.transaction([
+    {
+      sql: `UPDATE habits
+            SET archived = 1, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, habitId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Load an existing weekly Kaizen review for a Monday YYYY-MM-DD key. */
@@ -1119,20 +1244,34 @@ export async function saveKaizenReview(
   nextId: IdGenerator = defaultIdGenerator,
   userId: string | null = null,
 ): Promise<KaizenReview> {
-  const existing = await getKaizenReview(db, weekStartKey);
-  if (existing) {
-    await db.execute(
-      `UPDATE kaizen_reviews
-       SET keep_note = ?, adjust_note = ?, completed_at = ?, updated_at = ?, sync_state = 'pending'
-       WHERE id = ?`,
-      [keepNote, adjustNote, nowMs, nowMs, existing.id],
-    );
+  const existingRes = await db.query(
+    `SELECT id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state
+     FROM kaizen_reviews WHERE week_start_key = ? LIMIT 1`,
+    [weekStartKey],
+  );
+  if (existingRes.rows[0]) {
+    const row = existingRes.rows[0];
+    const existingId = asString(row[0]);
+    const existingUserId = asNullableString(row[1]) ?? userId;
+    await db.transaction([
+      {
+        sql: `UPDATE kaizen_reviews
+              SET user_id = COALESCE(user_id, ?), keep_note = ?, adjust_note = ?, completed_at = ?,
+                  updated_at = ?, deleted_at = NULL, sync_state = 'pending'
+              WHERE id = ?`,
+        params: [userId, keepNote, adjustNote, nowMs, nowMs, existingId],
+      },
+      MARK_GUEST_DIRTY_CMD,
+    ]);
     return {
-      ...existing,
+      id: existingId,
+      user_id: existingUserId,
+      week_start_key: weekStartKey,
       keep_note: keepNote,
       adjust_note: adjustNote,
       completed_at: nowMs,
       updated_at: nowMs,
+      deleted_at: null,
       sync_state: 'pending',
     };
   }
@@ -1148,18 +1287,21 @@ export async function saveKaizenReview(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.execute(
-    `INSERT INTO kaizen_reviews (id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
-    [
-      review.id,
-      review.user_id,
-      review.week_start_key,
-      review.keep_note,
-      review.adjust_note,
-      review.completed_at,
-      review.updated_at,
-    ],
-  );
+  await db.transaction([
+    {
+      sql: `INSERT INTO kaizen_reviews (id, user_id, week_start_key, keep_note, adjust_note, completed_at, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [
+        review.id,
+        review.user_id,
+        review.week_start_key,
+        review.keep_note,
+        review.adjust_note,
+        review.completed_at,
+        review.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
   return review;
 }

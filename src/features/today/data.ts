@@ -14,7 +14,7 @@ import {
   updateBlockStatus,
 } from '../../db/repo.ts';
 import { isBakeStorageError, sqliteGrants, useDb } from '../../db/sqlite.ts';
-import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart } from '../../domain/dates.ts';
+import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart, parseDateKey } from '../../domain/dates.ts';
 import { getNextMilestone } from '../../domain/schedule.ts';
 import { evaluateShutdownState } from '../../domain/shutdown.ts';
 import type { BlockStatus } from '../../domain/types.ts';
@@ -249,21 +249,28 @@ export const todaySources: Pick<
     _store,
     storage,
   ) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDateKey.trim())) {
-      return { ok: false, error: 'Choose a valid target date (YYYY-MM-DD).' };
+    const cleanTargetDate = targetDateKey.trim();
+    try {
+      parseDateKey(cleanTargetDate);
+    } catch {
+      return { ok: false, error: 'Choose a valid calendar date (YYYY-MM-DD).' };
     }
 
-    await useDb(storage, (db) =>
-      moveBlockToDate(
-        db,
-        blockId,
-        targetDateKey.trim(),
-        normalizeFrictionTag(rawFrictionTag),
-        frictionNote.trim(),
-        nowMs,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        moveBlockToDate(
+          db,
+          blockId,
+          cleanTargetDate,
+          normalizeFrictionTag(rawFrictionTag),
+          frictionNote.trim(),
+          nowMs,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not move block.' };
+    }
   },
 
   createAdHocBlock: async (
