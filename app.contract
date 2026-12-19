@@ -41,7 +41,7 @@ component KaizenFlow
   state inlineError = ""
   state syncError = ""
 
-  derive shown = time.epochAtZero + now
+  derive shown = floor(time.epochAtZero + now)
   derive targetMs = shown + dayOffset * 86400000
   derive selectedDate = formatDate(targetMs, time.utcOffset, "iso")
   derive dayLabel = formatDay(targetMs, shown, time.utcOffset, "day")
@@ -169,127 +169,127 @@ component KaizenFlow
 
   // Today actions
   action toggleHabit(habitId: string, completed: bool)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     send habitToggled = toggleHabit(habitId, selectedDate, completed, at)
 
   action submitBlockStatus(blockId: string, status: string, actualMinutes: number, frictionTag: string, frictionNote: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send blockUpdated = setBlockStatus(blockId, status, actualMinutes, frictionTag, frictionNote, at)
 
   action submitBlockReschedule(blockId: string, startText: string, endText: string, frictionTag: string, frictionNote: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send blockRescheduled = rescheduleBlock(blockId, startText, endText, frictionTag, frictionNote, at)
 
   action submitBlockMove(blockId: string, targetDate: string, frictionTag: string, frictionNote: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send blockMoved = moveBlock(blockId, targetDate, frictionTag, frictionNote, at)
 
   action submitBlockCreate(title: string, category: string, startText: string, endText: string, goalId: string, isOvertime: bool, frictionTag: string, frictionNote: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send blockCreated = createAdHocBlock(selectedDate, title, category, startText, endText, goalId, isOvertime, frictionTag, frictionNote, at)
 
   action pickMode(modeId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send modeChanged = changeDayMode(selectedDate, modeId, at)
 
   action shutdownMoveTomorrow(blockId: string, targetDate: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     send quickMoved = moveBlock(blockId, targetDate, "unexpected_errand", "", at)
 
   action shutdownSkipBlock(blockId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     send quickSkipped = setBlockStatus(blockId, "skipped", 0, "", "", at)
 
   action completeShutdown
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send shutdownDone = finishShutdown(selectedDate, at)
 
   // Goals actions
   action submitGoalCreate(title: string, area: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send goalCreated = saveNewGoal(title, area, targetUnit, weeklyTarget, hasMilestones, at)
 
   action submitGoalEdit(goalId: string, title: string, area: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool, archived: bool)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send goalEdited = saveGoalEdit(goalId, title, area, targetUnit, weeklyTarget, hasMilestones, archived, at)
 
   action addMilestone(goalId: string, title: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send milestoneAdded = createMilestone(goalId, title, at)
 
   action toggleMilestone(milestoneId: string, completed: bool)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send milestoneToggled = toggleMilestoneItem(milestoneId, completed, at)
 
   action deleteMilestone(milestoneId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send milestoneDeleted = removeMilestoneItem(milestoneId, at)
 
   // Modes & Habits actions
   action submitModeCreate(name: string, shutdownText: string, weekdaysCsv: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send modeCreated = createMode(name, shutdownText, weekdaysCsv, at)
 
   action saveModeSettings(modeId: string, name: string, shutdownText: string, weekdaysCsv: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send modeEdited = saveModeEdit(modeId, name, shutdownText, weekdaysCsv, at)
 
   action addTemplateBlock(modeId: string, title: string, category: string, startText: string, endText: string, goalId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send modeBlockAdded = createModeBlock(modeId, title, category, startText, endText, goalId, at)
 
   action removeTemplateBlock(modeBlockId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send modeBlockDeleted = removeModeBlock(modeBlockId, at)
 
   action addHabit(title: string, weeklyTargetDays: number)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send habitCreated = createHabitItem(title, weeklyTargetDays, at)
 
   action archiveHabit(habitId: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send habitArchived = removeHabitItem(habitId, at)
 
   // Kaizen actions
   action submitWeeklyReview(weekStartKey: string, keepNote: string, adjustNote: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
     send reviewSaved = saveWeeklyReview(weekStartKey, keepNote, adjustNote, at)
@@ -373,25 +373,25 @@ component KaizenFlow
 
   // Account & Sync actions
   action submitSignIn(email: string, password: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send signedIn = signInAccount(email, password, at)
 
   action submitSignUp(email: string, password: string)
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
     send signedUp = signUpAccount(email, password, at)
 
   action triggerSyncNow
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     syncError = ""
     send syncedNow = syncNow(at)
 
   action triggerSignOut
-    let at = time.epochAtZero + performanceNow()
+    let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     syncError = ""
     send signedOut = signOutAccount(at)

@@ -24,6 +24,8 @@ export interface TableCodecSpec {
   boolColumns: ReadonlySet<string>;
   /** Optional natural unique columns used to avoid SQLite UNIQUE collisions on cross-device inserts. */
   naturalKeyColumns?: readonly string[];
+  /** Optional PostgREST upsert onConflict target matching Postgres UNIQUE constraints. */
+  remoteConflictTarget?: string;
   /** Mapping from SQLite column name to Postgres column name when they differ. */
   sqliteToRemoteColumn?: Readonly<Record<string, string>>;
 }
@@ -102,6 +104,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
     ],
     boolColumns: new Set(),
     naturalKeyColumns: ['date_key'],
+    remoteConflictTarget: 'user_id,date_key',
   },
   day_blocks: {
     sqliteColumns: [
@@ -150,6 +153,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
     ],
     boolColumns: new Set(['completed']),
     naturalKeyColumns: ['habit_id', 'date_key'],
+    remoteConflictTarget: 'user_id,habit_id,date_key',
   },
   kaizen_reviews: {
     sqliteColumns: [
@@ -164,6 +168,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
     ],
     boolColumns: new Set(),
     naturalKeyColumns: ['week_start_key'],
+    remoteConflictTarget: 'user_id,week_start_key',
   },
 };
 
@@ -180,6 +185,14 @@ const INTEGER_COLUMNS = new Set([
   'actual_minutes',
   'weekly_target_days',
 ]);
+
+function toIntegerValue(raw: unknown, table: SyncTable, col: string): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    throw new Error(`Invalid integer value for ${table}.${col}`);
+  }
+  return Math.trunc(n);
+}
 
 /** Convert a SQLite row tuple (matching `spec.sqliteColumns`) into a Postgres JSON object. */
 export function sqliteRowToRemote(
@@ -202,7 +215,7 @@ export function sqliteRowToRemote(
     } else if (spec.boolColumns.has(col)) {
       out[remoteCol] = Number(raw ?? 0) !== 0;
     } else if (INTEGER_COLUMNS.has(col)) {
-      out[remoteCol] = raw === null || raw === undefined ? null : Number(raw);
+      out[remoteCol] = raw === null || raw === undefined ? null : toIntegerValue(raw, table, col);
     } else {
       out[remoteCol] = raw === null || raw === undefined ? null : String(raw);
     }
@@ -226,7 +239,7 @@ export function remoteRowToSqliteParams(table: SyncTable, remote: RemoteRow): SQ
     } else if (spec.boolColumns.has(col)) {
       params.push(val ? 1 : 0);
     } else if (INTEGER_COLUMNS.has(col)) {
-      params.push(val === null || val === undefined ? null : Number(val));
+      params.push(val === null || val === undefined ? null : toIntegerValue(val, table, col));
     } else {
       params.push(val === null || val === undefined ? null : String(val));
     }

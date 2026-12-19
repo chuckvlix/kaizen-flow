@@ -10,9 +10,11 @@ import {
   type SyncTable,
 } from './codec.ts';
 
+const PULL_PAGE_SIZE = 1000;
+
 export interface RemoteSyncClient {
   upsert(table: SyncTable, rows: RemoteRow[]): Promise<void>;
-  pull(table: SyncTable, sinceUpdatedAt: number): Promise<RemoteRow[]>;
+  pull(table: SyncTable, sinceSyncSeq: number): Promise<RemoteRow[]>;
 }
 
 export interface SyncReport {
@@ -27,21 +29,37 @@ export function createPostgrestSyncClient(db: PostgrestClient): RemoteSyncClient
   return {
     async upsert(table, rows) {
       if (rows.length === 0) return;
-      const { error } = await db.from(table).upsert(rows, { onConflict: 'id' });
+      const onConflict = TABLE_SPECS[table].remoteConflictTarget ?? 'id';
+      const { error } = await db.from(table).upsert(rows, { onConflict });
       if (error) {
         throw new Error(`Sync push failed for ${table}: ${error.message}`);
       }
     },
-    async pull(table, sinceUpdatedAt) {
-      const { data, error } = await db
-        .from(table)
-        .select('*')
-        .gt('updated_at', sinceUpdatedAt)
-        .order('updated_at', { ascending: true });
-      if (error) {
-        throw new Error(`Sync pull failed for ${table}: ${error.message}`);
+    async pull(table, sinceSyncSeq) {
+      const rows: RemoteRow[] = [];
+      let cursor = sinceSyncSeq;
+      while (true) {
+        const { data, error } = await db
+          .from(table)
+          .select('*')
+          .gt('sync_seq', cursor)
+          .order('sync_seq', { ascending: true })
+          .limit(PULL_PAGE_SIZE);
+        if (error) {
+          throw new Error(`Sync pull failed for ${table}: ${error.message}`);
+        }
+        const page = (data ?? []) as RemoteRow[];
+        if (page.length === 0) {
+          break;
+        }
+        rows.push(...page);
+        const lastSeq = Number(page[page.length - 1]?.sync_seq ?? cursor);
+        if (!Number.isFinite(lastSeq) || lastSeq <= cursor) {
+          throw new Error(`Sync pull cursor did not advance for ${table}`);
+        }
+        cursor = lastSeq;
       }
-      return (data ?? []) as RemoteRow[];
+      return rows;
     },
   };
 }
@@ -59,6 +77,57 @@ export async function setSyncMeta(db: DbAdapter, key: string, value: string): Pr
   );
 }
 
+export function tableCursorKey(table: SyncTable): string {
+  return `last_pulled_seq:${table}`;
+}
+
+function createEmptyTableCursors(): Record<SyncTable, number> {
+  const cursors = {} as Record<SyncTable, number>;
+  for (const table of SYNC_TABLES) {
+    cursors[table] = 0;
+  }
+  return cursors;
+}
+
+export async function getTableCursor(db: DbAdapter, table: SyncTable): Promise<number> {
+  const raw = await getSyncMeta(db, tableCursorKey(table));
+  if (!raw) return 0;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+export async function getTableCursors(db: DbAdapter): Promise<Record<SyncTable, number>> {
+  const cursors = createEmptyTableCursors();
+  const res = await db.query(
+    `SELECT key, value FROM sync_meta WHERE key LIKE 'last_pulled_seq:%'`,
+  );
+  const byKey = new Map<string, string>();
+  for (const row of res.rows) {
+    byKey.set(asString(row[0]), asString(row[1]));
+  }
+  for (const table of SYNC_TABLES) {
+    const raw = byKey.get(tableCursorKey(table));
+    if (!raw) continue;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      cursors[table] = parsed;
+    }
+  }
+  return cursors;
+}
+
+export async function setTableCursors(
+  db: DbAdapter,
+  cursors: Record<SyncTable, number>,
+): Promise<void> {
+  const commands: SQLCommand[] = SYNC_TABLES.map((table) => ({
+    sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    params: [tableCursorKey(table), String(cursors[table] ?? 0)],
+  }));
+  await db.transaction(commands);
+}
+
 /** Count all rows queued with `sync_state = 'pending'` across every synced table. */
 export async function countPendingChanges(db: DbAdapter): Promise<number> {
   let total = 0;
@@ -67,6 +136,53 @@ export async function countPendingChanges(db: DbAdapter): Promise<number> {
     total += asNumber(res.rows[0]?.[0], 0);
   }
   return total;
+}
+
+function buildResetLocalCommands(): SQLCommand[] {
+  return [
+    // Delete in reverse FK order.
+    ...[...SYNC_TABLES].reverse().map((table) => ({ sql: `DELETE FROM ${table}` })),
+    ...SYNC_TABLES.map((table) => ({
+      sql: `INSERT INTO sync_meta (key, value) VALUES (?, '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+      params: [tableCursorKey(table)],
+    })),
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('last_pulled_seq', '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('last_pulled_at', '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('last_synced_at', '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+    },
+  ];
+}
+
+function buildWipeCommands(userId: string): SQLCommand[] {
+  return [
+    ...buildResetLocalCommands(),
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [userId],
+    },
+  ];
+}
+
+/** Clear all local user rows, sync cursors, and account ownership metadata on sign-out. */
+export async function clearLocalUserData(db: DbAdapter): Promise<void> {
+  await db.transaction([
+    ...buildResetLocalCommands(),
+    { sql: `DELETE FROM sync_meta WHERE key IN ('owner_user_id', 'guest_pristine')` },
+  ]);
 }
 
 /**
@@ -78,20 +194,7 @@ export async function prepareLocalOwner(db: DbAdapter, userId: string): Promise<
   const previousOwner = await getSyncMeta(db, 'owner_user_id');
 
   if (previousOwner && previousOwner !== userId) {
-    const wipeCommands: SQLCommand[] = [
-      // Delete in reverse FK order.
-      ...[...SYNC_TABLES].reverse().map((table) => ({ sql: `DELETE FROM ${table}` })),
-      {
-        sql: `INSERT INTO sync_meta (key, value) VALUES ('last_pulled_at', '0')
-              ON CONFLICT(key) DO UPDATE SET value = '0'`,
-      },
-      {
-        sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', ?)
-              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-        params: [userId],
-      },
-    ];
-    await db.transaction(wipeCommands);
+    await db.transaction(buildWipeCommands(userId));
     return;
   }
 
@@ -99,11 +202,17 @@ export async function prepareLocalOwner(db: DbAdapter, userId: string): Promise<
     sql: `UPDATE ${table} SET user_id = ?, sync_state = 'pending' WHERE user_id IS NULL`,
     params: [userId],
   }));
-  claimCommands.push({
-    sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', ?)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    params: [userId],
-  });
+  claimCommands.push(
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', '0')
+            ON CONFLICT(key) DO UPDATE SET value = '0'`,
+    },
+    {
+      sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [userId],
+    },
+  );
   await db.transaction(claimCommands);
 }
 
@@ -137,100 +246,222 @@ export async function pushPendingChanges(
   return pushed;
 }
 
-/** Pull incremental remote changes and apply deterministic Last-Write-Wins merges. */
+async function applyRemoteTableRows(
+  db: DbAdapter,
+  table: SyncTable,
+  remoteRows: RemoteRow[],
+  currentMaxSyncSeq: number,
+  persistCursor = false,
+): Promise<{ pulled: number; maxSyncSeq: number }> {
+  let pulled = 0;
+  let maxSyncSeq = currentMaxSyncSeq;
+  if (remoteRows.length === 0) {
+    return { pulled, maxSyncSeq };
+  }
+
+  const spec = TABLE_SPECS[table];
+  const commands: SQLCommand[] = [];
+  const colsWithSync = [...spec.sqliteColumns, 'sync_state'];
+  const placeholders = colsWithSync.map(() => '?').join(', ');
+  const updateAssignments = colsWithSync
+    .filter((c) => c !== 'id')
+    .map((c) => `${c} = excluded.${c}`)
+    .join(', ');
+
+  for (const remoteRow of remoteRows) {
+    const id = String(remoteRow.id);
+    const remoteUpdatedAt = Number(remoteRow.updated_at ?? 0);
+    const remoteSyncSeq = Number(remoteRow.sync_seq ?? 0);
+    if (remoteSyncSeq > maxSyncSeq) {
+      maxSyncSeq = remoteSyncSeq;
+    }
+
+    const localById = await db.query(
+      `SELECT updated_at FROM ${table} WHERE id = ? LIMIT 1`,
+      [id],
+    );
+    if (localById.rows[0] && asNumber(localById.rows[0][0]) > remoteUpdatedAt) {
+      // Local edit is strictly newer — keep local pending change for the next push.
+      continue;
+    }
+
+    // Guard natural unique keys (day_instances.date_key, habit_logs.(habit_id,date_key), kaizen_reviews.week_start_key)
+    // when two devices independently created the same date/week row with different UUIDs.
+    if (spec.naturalKeyColumns && spec.naturalKeyColumns.length > 0) {
+      const whereClause = spec.naturalKeyColumns.map((c) => `${c} = ?`).join(' AND ');
+      const keyValues: SQLValue[] = spec.naturalKeyColumns.map((c) =>
+        String(remoteRow[spec.sqliteToRemoteColumn?.[c] ?? c] ?? ''),
+      );
+      const existingNatural = await db.query(
+        `SELECT id, updated_at FROM ${table} WHERE ${whereClause} LIMIT 1`,
+        keyValues,
+      );
+      if (existingNatural.rows[0]) {
+        const naturalId = asString(existingNatural.rows[0][0]);
+        const naturalUpdatedAt = asNumber(existingNatural.rows[0][1]);
+        if (naturalId !== id && naturalUpdatedAt > remoteUpdatedAt) {
+          // Re-key the newer local row to the canonical remote id while keeping pending local fields.
+          if (localById.rows[0]) {
+            commands.push({
+              sql: `DELETE FROM ${table} WHERE id = ?`,
+              params: [id],
+            });
+          }
+          commands.push({
+            sql: `UPDATE ${table} SET id = ? WHERE id = ?`,
+            params: [id, naturalId],
+          });
+          continue;
+        }
+      }
+      // Delete any conflicting older row with the same natural key.
+      commands.push({
+        sql: `DELETE FROM ${table} WHERE ${whereClause} AND id != ?`,
+        params: [...keyValues, id],
+      });
+    }
+
+    commands.push({
+      sql: `INSERT INTO ${table} (${colsWithSync.join(', ')})
+            VALUES (${placeholders})
+            ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
+      params: remoteRowToSqliteParams(table, remoteRow),
+    });
+    pulled += 1;
+  }
+
+  if (persistCursor && maxSyncSeq > currentMaxSyncSeq) {
+    commands.push({
+      sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [tableCursorKey(table), String(maxSyncSeq)],
+    });
+  }
+
+  if (commands.length > 0) {
+    await db.transaction(commands);
+  }
+
+  return { pulled, maxSyncSeq };
+}
+
+async function applyRemoteSnapshot(
+  db: DbAdapter,
+  snapshot: Map<SyncTable, RemoteRow[]>,
+  sinceByTable: Partial<Record<SyncTable, number>>,
+): Promise<{ pulled: number; cursors: Record<SyncTable, number> }> {
+  let pulled = 0;
+  const cursors = createEmptyTableCursors();
+
+  for (const table of SYNC_TABLES) {
+    const sinceTableSeq = sinceByTable[table] ?? 0;
+    const rows = snapshot.get(table) ?? [];
+    const res = await applyRemoteTableRows(db, table, rows, sinceTableSeq, true);
+    pulled += res.pulled;
+    cursors[table] = res.maxSyncSeq;
+  }
+
+  return { pulled, cursors };
+}
+
+/** Pull incremental remote changes per table ordered by server-monotonic `sync_seq` and apply LWW merges. */
 export async function pullRemoteChanges(
   db: DbAdapter,
   remote: RemoteSyncClient,
-  sinceUpdatedAt: number,
-): Promise<{ pulled: number; maxUpdatedAt: number }> {
+  sinceByTable: Partial<Record<SyncTable, number>>,
+): Promise<{ pulled: number; cursors: Record<SyncTable, number> }> {
   let pulled = 0;
-  let maxUpdatedAt = sinceUpdatedAt;
+  const cursors = createEmptyTableCursors();
 
   for (const table of SYNC_TABLES) {
-    const remoteRows = await remote.pull(table, sinceUpdatedAt);
-    if (remoteRows.length === 0) continue;
-
-    const spec = TABLE_SPECS[table];
-    const commands: SQLCommand[] = [];
-    const colsWithSync = [...spec.sqliteColumns, 'sync_state'];
-    const placeholders = colsWithSync.map(() => '?').join(', ');
-    const updateAssignments = colsWithSync
-      .filter((c) => c !== 'id')
-      .map((c) => `${c} = excluded.${c}`)
-      .join(', ');
-
-    for (const remoteRow of remoteRows) {
-      const id = String(remoteRow.id);
-      const remoteUpdatedAt = Number(remoteRow.updated_at ?? 0);
-      if (remoteUpdatedAt > maxUpdatedAt) {
-        maxUpdatedAt = remoteUpdatedAt;
-      }
-
-      const localById = await db.query(
-        `SELECT updated_at FROM ${table} WHERE id = ? LIMIT 1`,
-        [id],
-      );
-      if (localById.rows[0] && asNumber(localById.rows[0][0]) > remoteUpdatedAt) {
-        // Local edit is strictly newer — keep local pending change for next push.
-        continue;
-      }
-
-      // Guard natural unique keys (day_instances.date_key, habit_logs.(habit_id,date_key), kaizen_reviews.week_start_key)
-      // when two devices independently created the same date/week row with different UUIDs.
-      if (spec.naturalKeyColumns && spec.naturalKeyColumns.length > 0) {
-        const whereClause = spec.naturalKeyColumns.map((c) => `${c} = ?`).join(' AND ');
-        const keyValues: SQLValue[] = spec.naturalKeyColumns.map((c) =>
-          String(remoteRow[spec.sqliteToRemoteColumn?.[c] ?? c] ?? ''),
-        );
-        const existingNatural = await db.query(
-          `SELECT id, updated_at FROM ${table} WHERE ${whereClause} LIMIT 1`,
-          keyValues,
-        );
-        if (existingNatural.rows[0]) {
-          const naturalId = asString(existingNatural.rows[0][0]);
-          const naturalUpdatedAt = asNumber(existingNatural.rows[0][1]);
-          if (naturalId !== id && naturalUpdatedAt > remoteUpdatedAt) {
-            continue;
-          }
-        }
-        // Delete any conflicting row with the same natural key (including earlier items in this batch).
-        commands.push({
-          sql: `DELETE FROM ${table} WHERE ${whereClause} AND id != ?`,
-          params: [...keyValues, id],
-        });
-      }
-
-      commands.push({
-        sql: `INSERT INTO ${table} (${colsWithSync.join(', ')})
-              VALUES (${placeholders})
-              ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
-        params: remoteRowToSqliteParams(table, remoteRow),
-      });
-      pulled += 1;
-    }
-
-    if (commands.length > 0) {
-      await db.transaction(commands);
-    }
+    const sinceTableSeq = sinceByTable[table] ?? 0;
+    const remoteRows = await remote.pull(table, sinceTableSeq);
+    const res = await applyRemoteTableRows(db, table, remoteRows, sinceTableSeq, true);
+    pulled += res.pulled;
+    cursors[table] = res.maxSyncSeq;
   }
 
-  return { pulled, maxUpdatedAt };
+  return { pulled, cursors };
 }
 
-/** Run one full idempotent offline-first sync cycle: claim/prepare -> push -> pull. */
+/** Run one full idempotent offline-first sync cycle: ownership/pristine check -> pull -> push -> per-table cursor advance. */
 export async function syncWithCloud(
   db: DbAdapter,
   remote: RemoteSyncClient,
   userId: string,
   nowMs: number,
 ): Promise<SyncReport> {
-  await prepareLocalOwner(db, userId);
-  const pushed = await pushPendingChanges(db, remote, userId);
-  const lastPulledStr = await getSyncMeta(db, 'last_pulled_at');
-  const since = lastPulledStr ? Number(lastPulledStr) : 0;
+  const previousOwner = await getSyncMeta(db, 'owner_user_id');
+  const guestPristine = await getSyncMeta(db, 'guest_pristine');
 
-  const { pulled, maxUpdatedAt } = await pullRemoteChanges(db, remote, since);
-  await setSyncMeta(db, 'last_pulled_at', String(maxUpdatedAt));
+  if (!previousOwner && guestPristine === '1') {
+    const prefetched = new Map<SyncTable, RemoteRow[]>();
+    const prefetchedCursors = createEmptyTableCursors();
+    let hasRemoteData = false;
+    for (const table of SYNC_TABLES) {
+      const rows = await remote.pull(table, 0);
+      prefetched.set(table, rows);
+      let tableMax = 0;
+      for (const row of rows) {
+        const seq = Number(row.sync_seq ?? 0);
+        if (seq > tableMax) {
+          tableMax = seq;
+        }
+      }
+      prefetchedCursors[table] = tableMax;
+      if (rows.length > 0) {
+        hasRemoteData = true;
+      }
+    }
+
+    if (hasRemoteData) {
+      await db.transaction(buildWipeCommands(userId));
+      const { pulled } = await applyRemoteSnapshot(db, prefetched, createEmptyTableCursors());
+      await setTableCursors(db, prefetchedCursors);
+      await setSyncMeta(db, 'last_synced_at', String(nowMs));
+      const pendingRemaining = await countPendingChanges(db);
+      return {
+        pushed: 0,
+        pulled,
+        pendingRemaining,
+        lastSyncedAt: nowMs,
+      };
+    }
+
+    await prepareLocalOwner(db, userId);
+    const pushed = await pushPendingChanges(db, remote, userId);
+    let pulled = 0;
+    let cursors = createEmptyTableCursors();
+    if (pushed > 0) {
+      const postPull = await pullRemoteChanges(db, remote, cursors);
+      pulled = postPull.pulled;
+      cursors = postPull.cursors;
+    }
+    await setTableCursors(db, cursors);
+    await setSyncMeta(db, 'last_synced_at', String(nowMs));
+    const pendingRemaining = await countPendingChanges(db);
+    return {
+      pushed,
+      pulled,
+      pendingRemaining,
+      lastSyncedAt: nowMs,
+    };
+  }
+
+  await prepareLocalOwner(db, userId);
+  const cursors = await getTableCursors(db);
+
+  const prePull = await pullRemoteChanges(db, remote, cursors);
+  await setTableCursors(db, prePull.cursors);
+  const pushed = await pushPendingChanges(db, remote, userId);
+
+  let pulled = prePull.pulled;
+  if (pushed > 0) {
+    const postPull = await pullRemoteChanges(db, remote, prePull.cursors);
+    await setTableCursors(db, postPull.cursors);
+    pulled += postPull.pulled;
+  }
+
   await setSyncMeta(db, 'last_synced_at', String(nowMs));
   const pendingRemaining = await countPendingChanges(db);
 

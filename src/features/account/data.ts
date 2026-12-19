@@ -11,6 +11,7 @@ import {
   supabaseGrants,
 } from '../../supabase/auth.ts';
 import {
+  clearLocalUserData,
   countPendingChanges,
   createPostgrestSyncClient,
   getSyncMeta,
@@ -171,8 +172,15 @@ export const accountSources: Pick<
     }
   },
 
-  signOutAccount: async ([nowMs], store) => {
+  signOutAccount: async ([nowMs], store, storage) => {
     await signOut(store, nowMs);
+    try {
+      await useDb(storage, (db) => clearLocalUserData(db));
+    } catch (err) {
+      if (!isBakeStorageError(err)) {
+        throw err;
+      }
+    }
     return { ok: true, error: '' };
   },
 };
