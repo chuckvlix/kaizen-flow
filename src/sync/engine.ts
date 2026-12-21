@@ -179,6 +179,7 @@ function buildWipeCommands(userId: string): SQLCommand[] {
 }
 
 interface SeedRowIds {
+  goal_areas?: string[];
   day_modes?: string[];
   goals?: string[];
   mode_blocks?: string[];
@@ -209,6 +210,7 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
     return;
   }
 
+  const goalAreaIds = Array.isArray(seedIds.goal_areas) ? seedIds.goal_areas : [];
   const dayModeIds = Array.isArray(seedIds.day_modes) ? seedIds.day_modes : [];
   const goalIds = Array.isArray(seedIds.goals) ? seedIds.goals : [];
   const modeBlockIds = Array.isArray(seedIds.mode_blocks) ? seedIds.mode_blocks : [];
@@ -287,6 +289,18 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
               AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM day_blocks db2 WHERE db2.goal_id = goals.id)`,
       params: [...goalIds, seedCreatedAt],
+    });
+  }
+
+  if (goalAreaIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM goal_areas
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(goalAreaIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.area_id = goal_areas.id)`,
+      params: [...goalAreaIds, seedCreatedAt],
     });
   }
 

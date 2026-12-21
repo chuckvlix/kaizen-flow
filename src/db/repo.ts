@@ -9,24 +9,27 @@ import {
   selectModeForDate,
 } from '../domain/schedule.ts';
 import { buildStarterSeed } from '../domain/seed.ts';
-import type {
-  BlockCategory,
-  BlockStatus,
-  DayBlock,
-  DayInstance,
-  DayMode,
-  FrictionTag,
-  Goal,
-  GoalArea,
-  GoalMilestone,
-  GoalTargetUnit,
-  Habit,
-  HabitLog,
-  IdGenerator,
-  KaizenReview,
-  ModeBlock,
-  SyncState,
-  WeeklyKaizenSummary,
+import {
+  DEFAULT_GOAL_AREA_KEYS,
+  DEFAULT_GOAL_AREA_LABELS,
+  type BlockCategory,
+  type BlockStatus,
+  type DayBlock,
+  type DayInstance,
+  type DayMode,
+  type FrictionTag,
+  type Goal,
+  type GoalArea,
+  type GoalAreaRecord,
+  type GoalMilestone,
+  type GoalTargetUnit,
+  type Habit,
+  type HabitLog,
+  type IdGenerator,
+  type KaizenReview,
+  type ModeBlock,
+  type SyncState,
+  type WeeklyKaizenSummary,
 } from '../domain/types.ts';
 import {
   asBool,
@@ -73,19 +76,32 @@ function mapModeBlock(row: SQLValue[]): ModeBlock {
   };
 }
 
+function mapGoalArea(row: SQLValue[]): GoalAreaRecord {
+  return {
+    id: asString(row[0]),
+    user_id: asNullableString(row[1]),
+    name: asString(row[2]),
+    sort_order: asNumber(row[3]),
+    updated_at: asNumber(row[4]),
+    deleted_at: asNullableNumber(row[5]),
+    sync_state: asString(row[6], 'pending') as SyncState,
+  };
+}
+
 function mapGoal(row: SQLValue[]): Goal {
   return {
     id: asString(row[0]),
     user_id: asNullableString(row[1]),
     title: asString(row[2]),
-    area: asString(row[3]) as GoalArea,
-    target_unit: asString(row[4]) as GoalTargetUnit,
-    weekly_target: asNumber(row[5]),
-    has_milestones: asBool(row[6]),
-    archived: asBool(row[7]),
-    updated_at: asNumber(row[8]),
-    deleted_at: asNullableNumber(row[9]),
-    sync_state: asString(row[10], 'pending') as SyncState,
+    area_id: asString(row[3]),
+    area: asString(row[4]) as GoalArea,
+    target_unit: asString(row[5]) as GoalTargetUnit,
+    weekly_target: asNumber(row[6]),
+    has_milestones: asBool(row[7]),
+    archived: asBool(row[8]),
+    updated_at: asNumber(row[9]),
+    deleted_at: asNullableNumber(row[10]),
+    sync_state: asString(row[11], 'pending') as SyncState,
   };
 }
 
@@ -97,9 +113,10 @@ function mapGoalMilestone(row: SQLValue[]): GoalMilestone {
     title: asString(row[3]),
     sort_order: asNumber(row[4]),
     completed_at: asNullableNumber(row[5]),
-    updated_at: asNumber(row[6]),
-    deleted_at: asNullableNumber(row[7]),
-    sync_state: asString(row[8], 'pending') as SyncState,
+    due_date: asNullableString(row[6]),
+    updated_at: asNumber(row[7]),
+    deleted_at: asNullableNumber(row[8]),
+    sync_state: asString(row[9], 'pending') as SyncState,
   };
 }
 
@@ -240,6 +257,15 @@ export async function ensureSeeded(
   const seed = buildStarterSeed(nowMs, nextId);
   const commands: SQLCommand[] = [];
 
+  for (const a of seed.goalAreas) {
+    commands.push({
+      sql: `INSERT INTO goal_areas
+        (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params: [a.id, a.user_id, a.name, a.sort_order, a.updated_at, a.deleted_at, a.sync_state],
+    });
+  }
+
   for (const m of seed.dayModes) {
     commands.push({
       sql: `INSERT INTO day_modes
@@ -263,12 +289,13 @@ export async function ensureSeeded(
   for (const g of seed.goals) {
     commands.push({
       sql: `INSERT INTO goals
-        (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         g.id,
         g.user_id,
         g.title,
+        g.area_id,
         g.area,
         g.target_unit,
         g.weekly_target,
@@ -306,8 +333,8 @@ export async function ensureSeeded(
   for (const ms of seed.goalMilestones) {
     commands.push({
       sql: `INSERT INTO goal_milestones
-        (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         ms.id,
         ms.user_id,
@@ -315,6 +342,7 @@ export async function ensureSeeded(
         ms.title,
         ms.sort_order,
         ms.completed_at,
+        ms.due_date,
         ms.updated_at,
         ms.deleted_at,
         ms.sync_state,
@@ -352,6 +380,7 @@ export async function ensureSeeded(
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       params: [
         JSON.stringify({
+          goal_areas: seed.goalAreas.map((a) => a.id),
           day_modes: seed.dayModes.map((m) => m.id),
           goals: seed.goals.map((g) => g.id),
           mode_blocks: seed.modeBlocks.map((b) => b.id),
@@ -387,9 +416,17 @@ export async function listModeBlocks(db: DbAdapter, modeId: string): Promise<Mod
   return res.rows.map(mapModeBlock);
 }
 
+export async function listGoalAreas(db: DbAdapter): Promise<GoalAreaRecord[]> {
+  const res = await db.query(
+    `SELECT id, user_id, name, sort_order, updated_at, deleted_at, sync_state
+     FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC, name ASC`,
+  );
+  return res.rows.map(mapGoalArea);
+}
+
 export async function listGoals(db: DbAdapter): Promise<Goal[]> {
   const res = await db.query(
-    `SELECT id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state
      FROM goals WHERE deleted_at IS NULL`,
   );
   return res.rows.map(mapGoal);
@@ -397,7 +434,7 @@ export async function listGoals(db: DbAdapter): Promise<Goal[]> {
 
 export async function listGoalMilestones(db: DbAdapter): Promise<GoalMilestone[]> {
   const res = await db.query(
-    `SELECT id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state
      FROM goal_milestones WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
   );
   return res.rows.map(mapGoalMilestone);
@@ -878,10 +915,58 @@ export async function listAllModeBlocks(db: DbAdapter): Promise<ModeBlock[]> {
 
 export interface GoalInput {
   title: string;
+  areaId?: string;
   area: GoalArea;
   targetUnit: GoalTargetUnit;
   weeklyTarget: number;
   hasMilestones: boolean;
+}
+
+async function resolveGoalAreaForWrite(
+  db: DbAdapter,
+  input: Pick<GoalInput, 'areaId' | 'area'>,
+  nowMs: number,
+  nextId: IdGenerator,
+  userId: string | null,
+): Promise<{ areaId: string; areaName: string; createCommand?: SQLCommand }> {
+  if (input.areaId && input.areaId.trim().length > 0) {
+    const res = await db.query(
+      `SELECT id, name FROM goal_areas WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [input.areaId.trim()],
+    );
+    if (!res.rows[0]) {
+      throw new Error(`Goal area not found: "${input.areaId}"`);
+    }
+    return { areaId: asString(res.rows[0][0]), areaName: asString(res.rows[0][1]) };
+  }
+
+  const rawArea = input.area.trim();
+  const matchedStarter = DEFAULT_GOAL_AREA_KEYS.find((k) => k === rawArea.toLowerCase());
+  const displayName = matchedStarter
+    ? DEFAULT_GOAL_AREA_LABELS[matchedStarter]
+    : rawArea || DEFAULT_GOAL_AREA_LABELS.personal;
+
+  const byName = await db.query(
+    `SELECT id, name FROM goal_areas WHERE deleted_at IS NULL AND LOWER(TRIM(name)) = LOWER(?) LIMIT 1`,
+    [displayName],
+  );
+  if (byName.rows[0]) {
+    return { areaId: asString(byName.rows[0][0]), areaName: asString(byName.rows[0][1]) };
+  }
+
+  const maxSortRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM goal_areas WHERE deleted_at IS NULL`,
+  );
+  const newAreaId = nextId();
+  return {
+    areaId: newAreaId,
+    areaName: displayName,
+    createCommand: {
+      sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [newAreaId, userId, displayName, asNumber(maxSortRes.rows[0]?.[0], -1) + 1, nowMs],
+    },
+  };
 }
 
 /** Create a new long-term goal with a weekly measurable target and optional milestones. */
@@ -892,11 +977,13 @@ export async function createGoal(
   nextId: IdGenerator = defaultIdGenerator,
   userId: string | null = null,
 ): Promise<Goal> {
+  const resolved = await resolveGoalAreaForWrite(db, input, nowMs, nextId, userId);
   const goal: Goal = {
     id: nextId(),
     user_id: userId,
     title: input.title,
-    area: input.area,
+    area_id: resolved.areaId,
+    area: resolved.areaName,
     target_unit: input.targetUnit,
     weekly_target: Math.max(1, Math.round(input.weeklyTarget)),
     has_milestones: input.hasMilestones,
@@ -905,14 +992,17 @@ export async function createGoal(
     deleted_at: null,
     sync_state: 'pending',
   };
-  await db.transaction([
+  const commands: SQLCommand[] = [];
+  if (resolved.createCommand) commands.push(resolved.createCommand);
+  commands.push(
     {
-      sql: `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+      sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
       params: [
         goal.id,
         goal.user_id,
         goal.title,
+        goal.area_id,
         goal.area,
         goal.target_unit,
         goal.weekly_target,
@@ -921,7 +1011,8 @@ export async function createGoal(
       ],
     },
     MARK_GUEST_DIRTY_CMD,
-  ]);
+  );
+  await db.transaction(commands);
   return goal;
 }
 
@@ -933,21 +1024,26 @@ export async function updateGoal(
   nowMs: number,
 ): Promise<void> {
   const existing = await db.query(
-    `SELECT 1 FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    `SELECT user_id FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [goalId],
   );
   if (!existing.rows[0]) {
     throw new Error(`Goal not found: "${goalId}"`);
   }
-  await db.transaction([
+  const ownerId = asNullableString(existing.rows[0][0]);
+  const resolved = await resolveGoalAreaForWrite(db, input, nowMs, defaultIdGenerator, ownerId);
+  const commands: SQLCommand[] = [];
+  if (resolved.createCommand) commands.push(resolved.createCommand);
+  commands.push(
     {
       sql: `UPDATE goals
-            SET title = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
+            SET title = ?, area_id = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
                 updated_at = ?, sync_state = 'pending'
             WHERE id = ? AND deleted_at IS NULL`,
       params: [
         input.title,
-        input.area,
+        resolved.areaId,
+        resolved.areaName,
         input.targetUnit,
         Math.max(1, Math.round(input.weeklyTarget)),
         Number(input.hasMilestones),
@@ -957,7 +1053,8 @@ export async function updateGoal(
       ],
     },
     MARK_GUEST_DIRTY_CMD,
-  ]);
+  );
+  await db.transaction(commands);
 }
 
 /** Archive a goal by ID without touching or validating unrelated draft fields. */
@@ -992,6 +1089,7 @@ export async function addGoalMilestone(
   nowMs: number,
   nextId: IdGenerator = defaultIdGenerator,
   userId: string | null = null,
+  dueDate: string | null = null,
 ): Promise<GoalMilestone> {
   const maxRes = await db.query(
     `SELECT COALESCE(MAX(sort_order), -1) FROM goal_milestones WHERE goal_id = ? AND deleted_at IS NULL`,
@@ -1005,20 +1103,22 @@ export async function addGoalMilestone(
     title,
     sort_order: sortOrder,
     completed_at: null,
+    due_date: dueDate,
     updated_at: nowMs,
     deleted_at: null,
     sync_state: 'pending',
   };
   await db.transaction([
     {
-      sql: `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 'pending')`,
+      sql: `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, 'pending')`,
       params: [
         milestone.id,
         milestone.user_id,
         milestone.goal_id,
         milestone.title,
         milestone.sort_order,
+        milestone.due_date,
         milestone.updated_at,
       ],
     },

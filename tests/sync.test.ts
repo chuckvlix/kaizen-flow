@@ -1048,6 +1048,7 @@ describe('Offline-first LWW sync engine', () => {
       await getOrCreateDaySchedule(db1.adapter, '2026-12-16', 1100);
       await syncWithCloud(db1.adapter, remote, 'user-1', 1200);
 
+      const expectedAreas = remote.tables.get('goal_areas')!.size;
       const expectedModes = remote.tables.get('day_modes')!.size;
       const expectedGoals = remote.tables.get('goals')!.size;
       const expectedMilestones = remote.tables.get('goal_milestones')!.size;
@@ -1063,10 +1064,12 @@ describe('Offline-first LWW sync engine', () => {
         2200,
       );
 
-      // Signing into user-1 must prune untouched starter rows and push ONLY the custom goal.
+      // Signing into user-1 prunes untouched starter rows and pushes only the custom goal
+      // plus its referenced goal_areas row so the Postgres FK remains valid.
       const report = await syncWithCloud(db2.adapter, remote, 'user-1', 2300);
-      expect(report.pushed).toBe(1);
+      expect(report.pushed).toBe(2);
       expect(report.pendingRemaining).toBe(0);
+      expect(remote.tables.get('goal_areas')!.size).toBe(expectedAreas + 1);
       expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
       expect(remote.tables.get('goals')!.size).toBe(expectedGoals + 1);
       expect(remote.tables.get('goals')!.has(customGoal.id)).toBe(true);
@@ -1084,6 +1087,7 @@ describe('Offline-first LWW sync engine', () => {
     try {
       await migrateDb(db.adapter);
       const high = {
+        goal_areas: 4,
         day_modes: 10,
         goals: 25,
         mode_blocks: 3,
@@ -1124,5 +1128,38 @@ describe('Offline-first LWW sync engine', () => {
     expect(sql).toContain('idx_day_blocks_goal');
     expect(sql).toContain('idx_habit_logs_habit');
     expect(sql).toContain('revoke select on sequence public.sync_seq from authenticated');
+  });
+
+  test('v2 sync codec includes goal_areas before goals and round-trips milestone due_date', () => {
+    expect(Object.keys(TABLE_SPECS)[0]).toBe('goal_areas');
+    const goalAreasCols = (TABLE_SPECS as Record<string, { sqliteColumns: readonly string[] }>).goal_areas?.sqliteColumns;
+    expect(goalAreasCols).toEqual(['id', 'user_id', 'name', 'sort_order', 'updated_at', 'deleted_at']);
+    expect(TABLE_SPECS.goals.sqliteColumns).toContain('area_id');
+    expect(TABLE_SPECS.goal_milestones.sqliteColumns).toContain('due_date');
+
+    const remoteMs = sqliteRowToRemote(
+      'goal_milestones',
+      ['ms-1', null, 'g-1', 'Draft spec', 0, null, '2027-01-15', 1000, null],
+      'user-1',
+    );
+    expect(remoteMs.due_date).toBe('2027-01-15');
+    const backParams = remoteRowToSqliteParams('goal_milestones', remoteMs);
+    expect(backParams[TABLE_SPECS.goal_milestones.sqliteColumns.indexOf('due_date')]).toBe('2027-01-15');
+  });
+
+  test('v2 Postgres migration configures goal_areas RLS, sync trigger, soft-delete guard, and milestone due_date', () => {
+    const sql = readFileSync(
+      join(import.meta.dir, '..', 'supabase', 'migrations', '20261221225843_v2_goal_areas_and_milestone_due_date.sql'),
+      'utf8',
+    ).toLowerCase();
+    expect(sql).toContain('create table if not exists public.goal_areas');
+    expect(sql).toContain('alter table public.goal_areas enable row level security');
+    expect(sql).toContain('to authenticated');
+    expect(sql).toContain('goal_areas_sync_before_write');
+    expect(sql).toContain('kaizen_sync_before_write');
+    expect(sql).toContain('kaizen_prevent_used_area_delete');
+    expect(sql).toContain('security invoker');
+    expect(sql).toContain('references public.goal_areas(id) on delete restrict');
+    expect(sql).toContain('add column if not exists due_date text null');
   });
 });

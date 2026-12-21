@@ -2,6 +2,7 @@ import type { SQLValue } from '../../app.contract.d.ts';
 
 /** Synced tables ordered strictly by foreign-key dependency order. */
 export const SYNC_TABLES = [
+  'goal_areas',
   'day_modes',
   'goals',
   'mode_blocks',
@@ -31,6 +32,17 @@ export interface TableCodecSpec {
 }
 
 export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
+  goal_areas: {
+    sqliteColumns: [
+      'id',
+      'user_id',
+      'name',
+      'sort_order',
+      'updated_at',
+      'deleted_at',
+    ],
+    boolColumns: new Set(),
+  },
   day_modes: {
     sqliteColumns: [
       'id',
@@ -51,6 +63,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'id',
       'user_id',
       'title',
+      'area_id',
       'area',
       'target_unit',
       'weekly_target',
@@ -85,6 +98,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'title',
       'sort_order',
       'completed_at',
+      'due_date',
       'updated_at',
       'deleted_at',
     ],

@@ -4,8 +4,23 @@ export type BlockCategory = 'deep_work' | 'study' | 'exercise' | 'rest' | 'custo
 /** Manual execution lifecycle of a scheduled block on a specific day. */
 export type BlockStatus = 'planned' | 'done' | 'partial' | 'moved' | 'skipped';
 
-/** Broad life area for long-term goals. */
-export type GoalArea = 'study' | 'work' | 'exercise' | 'personal';
+/** Broad life area for long-term goals (user-configurable name or starter key). */
+export type GoalArea = string;
+
+/** Starter goal area keys and default display labels seeded for new users. */
+export const DEFAULT_GOAL_AREA_KEYS = ['work', 'study', 'exercise', 'personal'] as const;
+export const DEFAULT_GOAL_AREA_LABELS: Record<(typeof DEFAULT_GOAL_AREA_KEYS)[number], string> = {
+  work: 'Work',
+  study: 'Study',
+  exercise: 'Exercise',
+  personal: 'Personal',
+};
+
+/** User-defined goal area record synced across devices. */
+export interface GoalAreaRecord extends SyncMetadata {
+  name: string;
+  sort_order: number;
+}
 
 /** Weekly measurement unit for a goal. */
 export type GoalTargetUnit = 'minutes' | 'sessions';
@@ -58,6 +73,7 @@ export interface ModeBlock extends SyncMetadata {
 /** Long-term goal measured weekly in minutes or sessions, with optional milestones. */
 export interface Goal extends SyncMetadata {
   title: string;
+  area_id: string;
   area: GoalArea;
   target_unit: GoalTargetUnit;
   /** Weekly target in minutes (when target_unit='minutes') or sessions (when 'sessions'). */
@@ -72,6 +88,8 @@ export interface GoalMilestone extends SyncMetadata {
   title: string;
   sort_order: number;
   completed_at: number | null;
+  /** Optional tentative due date in YYYY-MM-DD format. */
+  due_date: string | null;
 }
 
 /** Concrete calendar day instance (YYYY-MM-DD), editable independently of its source DayMode. */

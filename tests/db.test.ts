@@ -88,7 +88,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(secondSeed).toBe(false);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(1);
+      expect(Number(versionRow.rows[0][0])).toBe(2);
 
       const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
       expect(Number(modeCount.rows[0][0])).toBe(2);
@@ -538,6 +538,133 @@ describe('SQLite schema, seeding & repository operations', () => {
       await rescheduleBlockTime(adapter, partialBlock.id, 13 * 60, 15 * 60, null, '', 2400);
       const partialRow = await adapter.query(`SELECT actual_minutes FROM day_blocks WHERE id = ?`, [partialBlock.id]);
       expect(Number(partialRow.rows[0][0])).toBe(25);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('migrates v1 SQLite database incrementally to v2 with goal_areas backfill and milestone due_date', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      // Simulate an existing v1 database before v2 columns/table existed.
+      await adapter.transaction([
+        {
+          sql: `CREATE TABLE day_modes (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, name TEXT NOT NULL,
+            shutdown_minute INTEGER NOT NULL, weekdays_json TEXT NOT NULL,
+            is_default INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE goals (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, title TEXT NOT NULL, area TEXT NOT NULL,
+            target_unit TEXT NOT NULL, weekly_target INTEGER NOT NULL,
+            has_milestones INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE mode_blocks (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, mode_id TEXT NOT NULL, title TEXT NOT NULL,
+            category TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL,
+            goal_id TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE goal_milestones (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, goal_id TEXT NOT NULL, title TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0, completed_at INTEGER NULL,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE day_instances (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, date_key TEXT NOT NULL UNIQUE, mode_id TEXT NULL,
+            shutdown_minute INTEGER NOT NULL, shutdown_completed_at INTEGER NULL,
+            reflection_note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,
+            deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE day_blocks (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, date_key TEXT NOT NULL, source_mode_block_id TEXT NULL,
+            goal_id TEXT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
+            start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planned', actual_minutes INTEGER NOT NULL DEFAULT 0,
+            moved_to_date TEXT NULL, is_overtime INTEGER NOT NULL DEFAULT 0,
+            friction_tag TEXT NULL, friction_note TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE habits (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, title TEXT NOT NULL,
+            weekly_target_days INTEGER NOT NULL DEFAULT 5, sort_order INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+            deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE habit_logs (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, habit_id TEXT NOT NULL, date_key TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+            deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending',
+            UNIQUE(habit_id, date_key)
+          )`,
+        },
+        {
+          sql: `CREATE TABLE kaizen_reviews (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, week_start_key TEXT NOT NULL UNIQUE,
+            keep_note TEXT NOT NULL DEFAULT '', adjust_note TEXT NOT NULL DEFAULT '',
+            completed_at INTEGER NULL, updated_at INTEGER NOT NULL,
+            deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        { sql: `CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)` },
+        {
+          sql: `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+                VALUES ('g-work', 'u-1', 'Ship App', 'work', 'minutes', 300, 1, 0, 1000, NULL, 'synced'),
+                       ('g-custom', 'u-1', 'Paint', 'Art', 'sessions', 2, 0, 0, 1000, NULL, 'synced')`,
+        },
+        {
+          sql: `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, updated_at, deleted_at, sync_state)
+                VALUES ('ms-1', 'u-1', 'g-work', 'Step 1', 0, NULL, 1000, NULL, 'synced')`,
+        },
+        { sql: `PRAGMA user_version = 1` },
+      ]);
+
+      await migrateDb(adapter);
+      // Must be idempotent on repeated calls.
+      await migrateDb(adapter);
+
+      const versionRow = await adapter.query('PRAGMA user_version');
+      expect(Number(versionRow.rows[0][0])).toBe(2);
+
+      const areasRes = await adapter.query(
+        `SELECT id, user_id, name, sort_order FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
+      );
+      const areaNames = areasRes.rows.map((r) => String(r[2]));
+      expect(areaNames).toContain('Work');
+      expect(areaNames).toContain('Study');
+      expect(areaNames).toContain('Exercise');
+      expect(areaNames).toContain('Personal');
+      expect(areaNames).toContain('Art');
+
+      const goalsRes = await adapter.query(
+        `SELECT g.id, g.area_id, a.name FROM goals g JOIN goal_areas a ON a.id = g.area_id ORDER BY g.id ASC`,
+      );
+      expect(goalsRes.rows.length).toBe(2);
+      expect(String(goalsRes.rows[0][0])).toBe('g-custom');
+      expect(String(goalsRes.rows[0][2])).toBe('Art');
+      expect(String(goalsRes.rows[1][0])).toBe('g-work');
+      expect(String(goalsRes.rows[1][2])).toBe('Work');
+
+      const msCols = await adapter.query('PRAGMA table_info(goal_milestones)');
+      expect(msCols.rows.some((r) => String(r[1]) === 'due_date')).toBe(true);
+      const msRes = await adapter.query(`SELECT due_date FROM goal_milestones WHERE id = 'ms-1'`);
+      expect(msRes.rows[0][0]).toBeNull();
     } finally {
       raw.close();
     }

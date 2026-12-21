@@ -1,6 +1,6 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
-/** Ordered DDL statements for Kaizen Flow's local SQLite database. */
+/** Ordered DDL statements for Kaizen Flow's local SQLite v1 baseline schema. */
 export const SCHEMA_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS day_modes (
     id TEXT PRIMARY KEY,
@@ -127,4 +127,18 @@ export const SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_day_blocks_goal ON day_blocks(goal_id, date_key)`,
   `CREATE INDEX IF NOT EXISTS idx_day_blocks_sync ON day_blocks(sync_state, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_habit_logs_date ON habit_logs(date_key, habit_id)`,
+];
+
+/** Additive DDL statements introduced in schema v2 (goal_areas table + indexes). */
+export const SCHEMA_STATEMENTS_V2: string[] = [
+  `CREATE TABLE IF NOT EXISTS goal_areas (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER NULL,
+    sync_state TEXT NOT NULL DEFAULT 'pending'
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_goal_areas_sort ON goal_areas(sort_order, name)`,
 ];

@@ -1,13 +1,17 @@
-import type {
-  DayMode,
-  Goal,
-  GoalMilestone,
-  Habit,
-  IdGenerator,
-  ModeBlock,
+import {
+  DEFAULT_GOAL_AREA_KEYS,
+  DEFAULT_GOAL_AREA_LABELS,
+  type DayMode,
+  type Goal,
+  type GoalAreaRecord,
+  type GoalMilestone,
+  type Habit,
+  type IdGenerator,
+  type ModeBlock,
 } from './types.ts';
 
 export interface StarterSeed {
+  goalAreas: GoalAreaRecord[];
   dayModes: DayMode[];
   modeBlocks: ModeBlock[];
   goals: Goal[];
@@ -15,8 +19,33 @@ export interface StarterSeed {
   habits: Habit[];
 }
 
-/** Build the editable starter routine seeded on first launch when the database is empty. */
-export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSeed {
+/** Build the 4 editable starter goal areas (Work, Study, Exercise, Personal). */
+export function buildDefaultGoalAreas(
+  nowMs: number,
+  nextId: IdGenerator = () => crypto.randomUUID(),
+  userId: string | null = null,
+): GoalAreaRecord[] {
+  return DEFAULT_GOAL_AREA_KEYS.map((key, index) => ({
+    id: nextId(),
+    user_id: userId,
+    name: DEFAULT_GOAL_AREA_LABELS[key],
+    sort_order: index,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  }));
+}
+
+/** Build the editable starter routine seeded for a new user when no data exists. */
+export function buildStarterSeed(
+  nowMs: number,
+  nextId: IdGenerator,
+  userId: string | null = null,
+): StarterSeed {
+  const goalAreas = buildDefaultGoalAreas(nowMs, nextId, userId);
+  const workAreaId = goalAreas[0].id;
+  const studyAreaId = goalAreas[1].id;
+  const exerciseAreaId = goalAreas[2].id;
   const workdayId = nextId();
   const weekendId = nextId();
   const milestoneGoalId = nextId();
@@ -26,7 +55,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
   const dayModes: DayMode[] = [
     {
       id: workdayId,
-      user_id: null,
+      user_id: userId,
       name: 'Workday',
       shutdown_minute: 19 * 60, // 19:00
       weekdays: [1, 2, 3, 4, 5],
@@ -38,7 +67,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: weekendId,
-      user_id: null,
+      user_id: userId,
       name: 'Weekend',
       shutdown_minute: 18 * 60, // 18:00
       weekdays: [0, 6],
@@ -53,7 +82,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
   const modeBlocks: ModeBlock[] = [
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: workdayId,
       title: 'Morning Deep Work',
       category: 'deep_work',
@@ -67,7 +96,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: workdayId,
       title: 'Strength & Cardio',
       category: 'exercise',
@@ -81,7 +110,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: workdayId,
       title: 'Focused Study / Reading',
       category: 'study',
@@ -95,7 +124,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: workdayId,
       title: 'Evening Wind-down',
       category: 'rest',
@@ -109,7 +138,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: weekendId,
       title: 'Morning Mobility & Walk',
       category: 'exercise',
@@ -123,7 +152,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: weekendId,
       title: 'Deep Reading Session',
       category: 'study',
@@ -137,7 +166,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       mode_id: weekendId,
       title: 'Weekly Recovery & Reset',
       category: 'rest',
@@ -154,9 +183,10 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
   const goals: Goal[] = [
     {
       id: milestoneGoalId,
-      user_id: null,
+      user_id: userId,
       title: 'Ship Core Product MVP',
-      area: 'work',
+      area_id: workAreaId,
+      area: 'Work',
       target_unit: 'minutes',
       weekly_target: 480, // 8 hours / week
       has_milestones: true,
@@ -167,9 +197,10 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: readingGoalId,
-      user_id: null,
+      user_id: userId,
       title: 'Technical Reading',
-      area: 'study',
+      area_id: studyAreaId,
+      area: 'Study',
       target_unit: 'minutes',
       weekly_target: 240, // 4 hours / week
       has_milestones: false,
@@ -180,9 +211,10 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: exerciseGoalId,
-      user_id: null,
+      user_id: userId,
       title: 'Weekly Training',
-      area: 'exercise',
+      area_id: exerciseAreaId,
+      area: 'Exercise',
       target_unit: 'sessions',
       weekly_target: 4,
       has_milestones: false,
@@ -196,33 +228,36 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
   const goalMilestones: GoalMilestone[] = [
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       goal_id: milestoneGoalId,
       title: 'Define core workflow & data model',
       sort_order: 0,
       completed_at: null,
+      due_date: null,
       updated_at: nowMs,
       deleted_at: null,
       sync_state: 'pending',
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       goal_id: milestoneGoalId,
       title: 'Build first working prototype',
       sort_order: 1,
       completed_at: null,
+      due_date: null,
       updated_at: nowMs,
       deleted_at: null,
       sync_state: 'pending',
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       goal_id: milestoneGoalId,
       title: 'Test daily routine & refine friction points',
       sort_order: 2,
       completed_at: null,
+      due_date: null,
       updated_at: nowMs,
       deleted_at: null,
       sync_state: 'pending',
@@ -232,7 +267,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
   const habits: Habit[] = [
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       title: 'Hydration (2L)',
       weekly_target_days: 6,
       sort_order: 0,
@@ -243,7 +278,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       title: '10-min Mobility',
       weekly_target_days: 5,
       sort_order: 1,
@@ -254,7 +289,7 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
     {
       id: nextId(),
-      user_id: null,
+      user_id: userId,
       title: 'Screen-free Wind-down',
       weekly_target_days: 5,
       sort_order: 2,
@@ -265,5 +300,5 @@ export function buildStarterSeed(nowMs: number, nextId: IdGenerator): StarterSee
     },
   ];
 
-  return { dayModes, modeBlocks, goals, goalMilestones, habits };
+  return { goalAreas, dayModes, modeBlocks, goals, goalMilestones, habits };
 }
