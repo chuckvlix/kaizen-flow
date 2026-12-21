@@ -49,10 +49,10 @@ component LoginScreen
   view
     scroll position="absolute" inset=0 background-color="surface.canvas" testId="login-screen"
       column min-height="100%" padding=24 box-sizing="border-box" align-items="center" justify-content="center"
-        column width="100%" max-width="26rem" box-sizing="border-box" padding=28 gap=20 background-color="surface.card" border-radius=24 border-width=1 border-style="solid" border-color="border.subtle"
-          row align-items="center" gap=12
+        column width="100%" max-width="26rem" box-sizing="border-box" padding=20 gap=20 background-color="surface.card" border-radius=24 border-width=1 border-style="solid" border-color="border.subtle"
+          row align-items="center" flex-wrap="wrap" gap=12
             image "symbol:icon.brand" width="2rem" height="2rem" flex-shrink=0 color="text.primary" aria-hidden=true
-            column gap=2 flex=1 min-width=0
+            column gap=2 flex="1 1 10rem" min-width=0
               text "Kaizen Flow" role="heading" aria-level=1 font-family="Plus Jakarta Sans" font-weight=700 font-size="1.5rem" color="text.primary"
               text t("account.loginSubtitle") font-size="0.875rem" color="text.secondary"
           column gap=12

@@ -553,8 +553,8 @@ component KaizenFlow
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "settings"
                 SettingsScreen(route=e.id, scrollId=`content-${e.id}`, account=accountView, schemeChoice=schemeChoice, isEs=isEs, syncBusy=anySyncBusy, syncError=syncError, onPickTheme=pickTheme, onPickLanguage=pickLanguage, onSyncNow=triggerSyncNow, onSignOut=triggerSignOut)
-      nav display=(accountView.signedIn ? "flex" : "none") inert=(not accountView.signedIn)
-        row role="tablist" testId="tabs" accent-color="action.primary" navigationSidebarHidden=(accountView.signedIn ? "false" : "true")
+      nav inert=(not accountView.signedIn)
+        row role="tablist" testId="tabs" accent-color="action.primary" display=(accountView.signedIn ? "flex" : "none") navigationSidebarHidden=(accountView.signedIn ? "false" : "true")
           button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
             image "symbol:calendar"
             text t("nav.today")
@@ -570,9 +570,10 @@ component KaizenFlow
           button role="tab" aria-controls="panel-settings" aria-selected=(nav.tab == "settings") press=pickTab("settings") testId="tab-settings" flex=1
             image "symbol:settings"
             text t("nav.settings")
-        footer order=-2 display="flex" align-items="center" gap=8 padding="16px 16px 12px 16px" border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle" testId="sidebar-brand"
-          image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true
-          text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+        if accountView.signedIn
+          footer order=-2 display="flex" align-items="center" gap=8 padding="16px 16px 12px 16px" border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle" testId="sidebar-brand"
+            image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true
+            text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
       if not accountView.loaded
         column position="absolute" inset=0 background-color="surface.canvas" align-items="center" justify-content="center" testId="auth-loading"
           image "symbol:icon.brand" width="2rem" height="2rem" color="text.primary" aria-hidden=true

@@ -1,7 +1,44 @@
-test "starter workday schedule and habits load on today"
+answer fetch "http://127.0.0.1:54321/auth/v1/token" method POST with 200 {"access_token":"tok-1","refresh_token":"ref-1","expires_in":3600,"user":{"id":"11111111-1111-1111-1111-111111111111","email":"kaizen@example.com","is_anonymous":false}}
+answer fetch "http://127.0.0.1:54321/rest/v1/" method POST with 201 []
+answer fetch "http://127.0.0.1:54321/rest/v1/" method GET with 200 []
+answer fetch "http://127.0.0.1:54321/auth/v1/logout" method POST with 200 {}
+
+test "unauthenticated launch shows authorized-only login gate without signup"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  expect tree has "login-screen"
+  expect tree has "auth-email"
+  expect tree has "auth-password"
+  expect tree has "auth-submit"
+  expect tree missing "auth-mode-select"
+  expect state accountView.signedIn == false
+  expect state accountView.loaded == true
+
+test "failed login displays error and keeps user signed out"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  answer fetch "http://127.0.0.1:54321/auth/v1/token" method POST with 400 {"error_code":"invalid_credentials","msg":"Invalid login credentials"}
+  clock data
+  type "auth-email" "blocked@example.com"
+  type "auth-password" "wrongpass"
+  tap "auth-submit"
+  clock data
+  clock settle
+  expect state accountView.signedIn == false
+  expect tree has "auth-error"
+  expect tree has "login-screen"
+
+test "starter workday schedule and habits load after sign in"
+  epoch "2026-12-16T14:00:00Z"
+  time-zone "UTC"
+  clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
+  expect state accountView.signedIn == true
   expect tree has "root"
   expect text "active-mode-name" == "Workday"
   expect text "day-label" == "Today"
@@ -15,6 +52,11 @@ test "completing a block and toggling a habit updates weekly progress"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "Morning Deep Work"
   clock settle
   tap "block-save"
@@ -27,6 +69,7 @@ test "completing a block and toggling a habit updates weekly progress"
   expect state todayView.habits.0 .completedToday == true
   expect state todayView.habits.0 .weeklyCompleted == 1
   reload
+  expect state accountView.signedIn == true
   expect state todayView.blocks.0 .status == "done"
   expect state todayView.habits.0 .completedToday == true
 
@@ -34,6 +77,11 @@ test "partial block logs actual minutes and kaizen friction tag"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "Focused Study / Reading"
   clock settle
   type "block-action-select" "partial"
@@ -46,14 +94,25 @@ test "partial block logs actual minutes and kaizen friction tag"
   expect state todayView.blocks.2 .actualMinutes == 35
   expect state todayView.blocks.2 .frictionTag == "low_energy"
 
-test "moving a block to tomorrow shifts it without breaking the day"
+test "moving a block rejects overlapping slot and succeeds with free time slot"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "Strength & Cardio"
   clock settle
   type "block-action-select" "move"
   type "friction-select" "unexpected_errand"
+  tap "block-save"
+  clock data
+  clock settle
+  expect tree has "block-action-error"
+  type "move-start" "14:00"
+  type "move-end" "15:00"
   tap "block-save"
   clock data
   clock settle
@@ -69,6 +128,11 @@ test "past shutdown activates soft shutdown and guards overtime blocks"
   epoch "2026-12-16T19:30:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   expect tree has "shutdown-banner"
   expect state todayView.isShutdownActive == true
   tap "add-block"
@@ -92,29 +156,63 @@ test "past shutdown activates soft shutdown and guards overtime blocks"
   expect state todayView.isShutdownClosed == true
   expect tree has "shutdown-closed-banner"
 
-test "goals tab manages milestones and creates a new goal"
+test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "tab-goals"
   clock data
   clock settle
   expect state goalsView.goals.length == 3
+  expect state goalsView.areas.length == 4
+  type "new-area-input" "Hobbies"
+  tap "add-area-btn"
+  clock data
+  expect state goalsView.areas.length == 5
+  tap "Edit Hobbies"
+  clock settle
+  type "edit-area-name-input" "Creative"
+  tap "save-area-btn"
+  clock data
+  clock settle
+  expect state goalsView.areas.4 .name == "Creative"
+  tap "Delete Work"
+  clock data
+  expect tree has "areas-error"
+  expect state goalsView.areas.length == 5
+  tap "Delete Creative"
+  clock data
+  expect state goalsView.areas.length == 4
   tap "Ship Core Product MVP"
   clock settle
   tap "Complete Define core workflow & data model"
   clock data
   type "new-milestone-input" "Launch web preview"
+  type "new-milestone-date" "2027-01-15"
   tap "add-milestone-btn"
   clock data
   expect state goalsView.goals.0 .nextMilestone == "Build first working prototype"
   expect state goalsView.goals.0 .milestones.length == 4
+  expect state goalsView.goals.0 .milestones.3 .dueDate == "2027-01-15"
+  tap "Edit Launch web preview"
+  clock settle
+  type "edit-milestone-title" "Launch beta preview"
+  tap "clear-milestone-date"
+  tap "save-milestone-btn"
+  clock data
+  clock settle
+  expect state goalsView.goals.0 .milestones.3 .title == "Launch beta preview"
+  expect state goalsView.goals.0 .milestones.3 .dueDate == ""
   tap "goal-detail-back"
   clock settle
   tap "add-goal"
   clock settle
   type "goal-title-input" "Spanish Practice"
-  type "goal-area-select" "study"
   type "goal-unit-select" "minutes"
   type "goal-target-input" "180"
   type "goal-milestones-select" "no"
@@ -124,10 +222,15 @@ test "goals tab manages milestones and creates a new goal"
   expect state goalsView.goals.length == 4
   expect state goalsView.goals.3 .title == "Spanish Practice"
 
-test "modes tab creates a day mode, adds a template block, and adds a daily habit"
+test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits habits via 1-7 select"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "tab-modes"
   clock data
   clock settle
@@ -148,17 +251,45 @@ test "modes tab creates a day mode, adds a template block, and adds a daily habi
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 1
+  type "tmpl-title-input" "Overlap Block"
+  type "tmpl-start-input" "09:00"
+  type "tmpl-end-input" "10:00"
+  tap "tmpl-add-btn"
+  clock data
+  expect state modesView.modes.2 .blocks.length == 1
+  type "tmpl-title-input" "Adjacent Block"
+  type "tmpl-start-input" "10:30"
+  type "tmpl-end-input" "11:30"
+  tap "tmpl-add-btn"
+  clock data
+  expect state modesView.modes.2 .blocks.length == 2
   tap "mode-detail-back"
   clock settle
   type "new-habit-input" "Read 10 pages"
+  type "new-habit-target" "4"
   tap "add-habit-btn"
   clock data
   expect state modesView.habits.length == 4
+  expect state modesView.habits.3 .weeklyTargetDays == 4
+  tap "Edit Read 10 pages"
+  clock settle
+  type "edit-habit-title" "Read 15 pages"
+  type "edit-habit-target" "6"
+  tap "save-habit-btn"
+  clock data
+  clock settle
+  expect state modesView.habits.3 .title == "Read 15 pages"
+  expect state modesView.habits.3 .weeklyTargetDays == 6
 
 test "kaizen tab summarizes weekly friction and saves reflection across reload"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "Focused Study / Reading"
   clock settle
   type "block-action-select" "partial"
@@ -184,85 +315,63 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   expect state kaizenView.keepNote == "Morning Deep Work worked well"
   expect state kaizenView.adjustNote == "Shorten afternoon block"
 
-test "modes tab signs in, syncs local data, and signs out cleanly"
+test "settings tab manages theme, language, sync, and sign out back to login gate"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
-  answer fetch "http://127.0.0.1:54321/auth/v1/token" method POST with 200 {"access_token":"tok-1","refresh_token":"ref-1","expires_in":3600,"user":{"id":"11111111-1111-1111-1111-111111111111","email":"kaizen@example.com","is_anonymous":false}}
-  answer fetch "http://127.0.0.1:54321/rest/v1/" method POST with 201 []
-  answer fetch "http://127.0.0.1:54321/rest/v1/" method GET with 200 []
-  answer fetch "http://127.0.0.1:54321/auth/v1/logout" method POST with 200 {}
   clock data
-  tap "tab-modes"
-  clock data
-  clock settle
-  expect text "account-mode-badge" == "Offline"
-  tap "open-account-auth"
-  clock settle
   type "auth-email" "kaizen@example.com"
   type "auth-password" "secret123"
   tap "auth-submit"
   clock data
   clock settle
-  expect state accountView.signedIn == true
+  tap "tab-settings"
+  clock data
+  clock settle
+  expect tree has "appearance-card"
+  expect tree has "language-card"
+  expect tree has "account-sync-card"
   expect text "account-email-label" == "kaizen@example.com"
-  expect state accountView.pendingCount == 0
-  tap "sync-now-btn"
-  clock data
-  expect state accountView.pendingCount == 0
-  tap "sign-out-btn"
-  clock data
-  expect state accountView.signedIn == false
-  expect text "account-mode-badge" == "Offline"
-
-test "theme toggles between dark and light and persists across reload"
-  epoch "2026-12-16T14:00:00Z"
-  time-zone "UTC"
-  clock data
-  expect state schemeChoice == "system"
-  tap "toggle-theme"
-  clock settle
-  expect state schemeChoice == "dark"
-  reload
-  expect state schemeChoice == "dark"
-  tap "toggle-theme"
-  clock settle
-  expect state schemeChoice == "light"
-  tap "tab-modes"
-  clock data
-  clock settle
   tap "scheme-dark"
   clock settle
   expect state schemeChoice == "dark"
-
-test "language switches between English and Spanish and persists across reload"
-  epoch "2026-12-16T14:00:00Z"
-  time-zone "UTC"
-  clock data
-  expect text "toggle-lang" == "EN"
-  expect text "tab-today" == "Today"
-  tap "toggle-lang"
+  reload
+  expect state schemeChoice == "dark"
+  tap "tab-settings"
   clock data
   clock settle
-  expect text "toggle-lang" == "ES"
+  tap "lang-es"
+  clock data
+  clock settle
   expect text "tab-today" == "Hoy"
-  expect text "tab-goals" == "Metas"
-  expect text "tab-modes" == "Modos"
-  expect state todayView.blocks.0 .statusLabel == "Pendiente"
+  expect text "tab-settings" == "Ajustes"
   reload
   clock data
   expect text "tab-today" == "Hoy"
-  tap "tab-modes"
+  tap "tab-settings"
   clock data
   clock settle
   tap "lang-en"
   clock data
   clock settle
   expect text "tab-today" == "Today"
+  tap "sync-now-btn"
+  clock data
+  expect state accountView.pendingCount == 0
+  tap "sign-out-btn"
+  clock data
+  clock settle
+  expect state accountView.signedIn == false
+  expect tree has "login-screen"
 
-test "archiving a goal from editGoal pops back to goals list cleanly"
+test "archiving a goal pops back and keeps its area protected from deletion"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
+  type "auth-email" "kaizen@example.com"
+  type "auth-password" "secret123"
+  tap "auth-submit"
+  clock data
+  clock settle
   tap "tab-goals"
   clock data
   clock settle
@@ -277,3 +386,7 @@ test "archiving a goal from editGoal pops back to goals list cleanly"
   clock settle
   expect state goalsView.goals.length == 2
   expect tree has "add-goal"
+  tap "Delete Work"
+  clock data
+  expect tree has "areas-error"
+  expect state goalsView.areas.length == 4

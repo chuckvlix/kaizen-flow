@@ -18,8 +18,8 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
 - [x] **T3** — `S2`: New 5th tab "Settings" consolidating Theme, Language, Account/Sync; clean Today header & Modes · Route: inline · Risk: none · Commit: `f226e8c`
 - [x] **T4** — `S3`: Goal Areas CRUD (create, rename, delete) with active+archived referential protection & dynamic goal form select · Route: inline · Risk: item 1 & item 3 · Commit: `83c2047`
 - [x] **T5** — `S4`: Milestone optional `due_date` (native date picker) & edit sheet (title, date, clear date) · Route: inline · Risk: none · Commit: `d9ff00c`
-- [x] **T6** — `S5, S6`: Shared overlap validator in Day Modes + Today (including Move time slot), Habits `select` 1–7 & edit sheet · Route: inline · Risk: item 3 · Commit: (pending commit)
-- [ ] **T7** — `S1–S6`: Update `app.test.contract`, run `bun test`, `bun exact.mjs verify`, `bun run build`, and independent high-risk verifier · Route: inline + independent verifier · Risk: verification gate
+- [x] **T6** — `S5, S6`: Shared overlap validator in Day Modes + Today (including Move time slot), Habits `select` 1–7 & edit sheet · Route: inline · Risk: item 3 · Commit: `ba0f6d8`
+- [x] **T7** — `S1–S6`: Update `app.test.contract`, run `bun test`, `bun exact.mjs forma check .`, `bun exact.mjs verify web`, `bun run build`, and independent high-risk verifier · Route: inline + independent verifier · Risk: verification gate · Commit: (pending commit)
 
 ## Log
 
@@ -32,3 +32,8 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
   - En el apartado Modos, en Modos de día, puedo agregar bloques que se solapan entre si, lo cual no es recomendable. Cada bloque debería ser solo para una actividad.
   - En el mismo apartado, en la sección de hábitos, el segundo input no queda muy claro que corresponde a los días, sugiero que el input sea un select para elegir entre 1 y 7 y tampoco se puede editar."
 - **L2 (Confirmed decisions & authorization):** User selected all 5 recommended options (Supabase-managed users without in-app signup + offline session; 5th Settings tab; name-only editable areas blocking delete for active & archived goals; optional native `YYYY-MM-DD` due date + edit milestones; overlap prevention in Day Modes + Today allowing adjacent blocks) and authorized implementation: "Perfecto, arranca la implementación".
+- **L3 (Verification evidence):**
+  - `bun test`: 47 pass, 0 fail (2,713 expects across 5 files).
+  - `bun exact.mjs forma check .`: 19 tokens, 0 errors.
+  - `SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_KEY=anon-key bun exact.mjs verify web`: `verify: clean in 47.3 s; tests: 12 passed, 0 failed; check: no findings; tree --ax: no findings; reload: no findings; largest text size (53px, 26 screens): nothing spills; contract verify: done; 0 findings`. (Loopback override needed because local `.env.local` points at the production Supabase origin.)
+  - `bun run build`: exit 0 (`app.js 193420 B, app.css 37674 B, 0 warnings`).
