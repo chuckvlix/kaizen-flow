@@ -11,5 +11,6 @@
 !.env.example
 .dev.vars
 .dev.vars.*
+/supabase/.temp/
 /DEPLOYMENT.local.md
 /.cloudflare/

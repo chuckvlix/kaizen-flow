@@ -1,4 +1,13 @@
 {
+  "host": {
+    "web": {},
+    "android": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0"
+    }
+  },
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "name": "Kaizen Flow",
   "short_name": "Kaizen Flow",
@@ -12,20 +21,65 @@
     "background_color": "#F2F3F5"
   },
   "icons": [
-    { "src": "assets/icons/favicon-light.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "assets/icons/favicon-32.png", "sizes": "32x32", "type": "image/png", "purpose": "any" },
-    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "assets/icons/icon-light-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any maskable" },
-    { "src": "assets/icons/icon-monochrome-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "monochrome" }
+    {
+      "src": "assets/icons/favicon-light.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/favicon-32.png",
+      "sizes": "32x32",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-light-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icons/icon-monochrome-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "monochrome"
+    }
   ],
   "color_scheme_dark": {
     "theme_color": "#0B0C0E",
     "background_color": "#0B0C0E",
     "icons": [
-      { "src": "assets/icons/favicon-dark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-      { "src": "assets/icons/favicon-dark-32.png", "sizes": "32x32", "type": "image/png", "purpose": "any" },
-      { "src": "assets/icons/icon-dark-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+      {
+        "src": "assets/icons/favicon-dark.svg",
+        "sizes": "any",
+        "type": "image/svg+xml",
+        "purpose": "any"
+      },
+      {
+        "src": "assets/icons/favicon-dark-32.png",
+        "sizes": "32x32",
+        "type": "image/png",
+        "purpose": "any"
+      },
+      {
+        "src": "assets/icons/icon-dark-1024.png",
+        "sizes": "1024x1024",
+        "type": "image/png",
+        "purpose": "any"
+      }
     ]
   },
   "app": {
@@ -39,13 +93,5 @@
   "env": [
     "SUPABASE_URL",
     "SUPABASE_KEY"
-  ],
-  "host": {
-    "web": {}
-  },
-  "deploy": {
-    "store": {
-      "web": "0"
-    }
-  }
+  ]
 }
