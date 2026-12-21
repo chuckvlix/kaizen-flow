@@ -1231,6 +1231,12 @@ describe('Offline-first LWW sync engine', () => {
         2200,
       );
 
+      // Materializing another date AFTER guest_pristine flipped to '0' (still before first sync)
+      // must also stay unowned so pruneUntouchedSeedRows cleans it up cleanly.
+      const fallbackNextDay = await getOrCreateDaySchedule(db2.adapter, '2026-12-17', 2250, undefined, 'user-1');
+      expect(fallbackNextDay.instance.user_id).toBeNull();
+      expect(fallbackNextDay.blocks.every((b) => b.user_id === null)).toBe(true);
+
       // Next online sync prunes ALL untouched fallback rows and pushes ONLY the custom goal + its reconciled area.
       const report = await syncWithCloud(db2.adapter, remote, 'user-1', 2300);
       expect(report.pushed).toBe(2);

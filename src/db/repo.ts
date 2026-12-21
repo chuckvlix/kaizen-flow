@@ -834,19 +834,14 @@ export async function getOrCreateDaySchedule(
   let instance = await getDayInstanceRow(db, dateKey);
 
   if (!instance) {
-    const metaRes = await db.query(
-      `SELECT key, value FROM sync_meta WHERE key IN ('owner_user_id', 'guest_pristine')`,
+    const ownerRes = await db.query(
+      `SELECT value FROM sync_meta WHERE key = 'owner_user_id' LIMIT 1`,
     );
-    let ownerUserId = '';
-    let guestPristine = '';
-    for (const row of metaRes.rows) {
-      const k = asString(row[0]);
-      if (k === 'owner_user_id') ownerUserId = asString(row[1]);
-      if (k === 'guest_pristine') guestPristine = asString(row[1]);
-    }
-    // Keep auto-materialized schedule rows unowned while the DB holds unowned fallback seeds,
-    // so pruneUntouchedSeedRows can remove them cleanly if the user edits offline before first sync.
-    const effectiveUserId = !ownerUserId && guestPristine === '1' ? null : userId;
+    const ownerUserId = ownerRes.rows[0] ? asString(ownerRes.rows[0][0]) : '';
+    // Keep auto-materialized schedule rows unowned until the first sync claims ownership
+    // (`prepareLocalOwner`), so `pruneUntouchedSeedRows` removes untouched fallback days
+    // even if the user navigates to another date AFTER an offline edit flipped guest_pristine to '0'.
+    const effectiveUserId = !ownerUserId ? null : userId;
 
     const existingAny = await db.query(
       `SELECT id FROM day_instances WHERE date_key = ? LIMIT 1`,
