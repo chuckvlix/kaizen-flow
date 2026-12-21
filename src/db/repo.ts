@@ -608,12 +608,150 @@ export async function listModeBlocks(db: DbAdapter, modeId: string): Promise<Mod
   return res.rows.map(mapModeBlock);
 }
 
+export class AreaInUseError extends Error {
+  readonly goalCount: number;
+  constructor(goalCount: number) {
+    super(`Cannot delete area while ${goalCount} goal(s) reference it.`);
+    this.name = 'AreaInUseError';
+    this.goalCount = goalCount;
+  }
+}
+
+export class DuplicateAreaError extends Error {
+  constructor(name: string) {
+    super(`An area named "${name}" already exists.`);
+    this.name = 'DuplicateAreaError';
+  }
+}
+
 export async function listGoalAreas(db: DbAdapter): Promise<GoalAreaRecord[]> {
   const res = await db.query(
     `SELECT id, user_id, name, sort_order, updated_at, deleted_at, sync_state
      FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC, name ASC`,
   );
   return res.rows.map(mapGoalArea);
+}
+
+/** Count all non-deleted goals (active AND archived) per area_id. */
+export async function countGoalsByArea(db: DbAdapter): Promise<Map<string, number>> {
+  const res = await db.query(
+    `SELECT area_id, COUNT(*) FROM goals WHERE deleted_at IS NULL GROUP BY area_id`,
+  );
+  const counts = new Map<string, number>();
+  for (const row of res.rows) {
+    const id = asString(row[0]);
+    if (id) counts.set(id, asNumber(row[1], 0));
+  }
+  return counts;
+}
+
+/** Create a new user-defined goal area. Rejects empty and case-insensitive duplicate names. */
+export async function createGoalArea(
+  db: DbAdapter,
+  name: string,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<GoalAreaRecord> {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    throw new Error('Area name cannot be empty.');
+  }
+  const dup = await db.query(
+    `SELECT 1 FROM goal_areas WHERE deleted_at IS NULL AND LOWER(TRIM(name)) = LOWER(?) LIMIT 1`,
+    [cleanName],
+  );
+  if (dup.rows[0]) {
+    throw new DuplicateAreaError(cleanName);
+  }
+  const maxSortRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM goal_areas WHERE deleted_at IS NULL`,
+  );
+  const area: GoalAreaRecord = {
+    id: nextId(),
+    user_id: userId,
+    name: cleanName,
+    sort_order: asNumber(maxSortRes.rows[0]?.[0], -1) + 1,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.transaction([
+    {
+      sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [area.id, area.user_id, area.name, area.sort_order, area.updated_at],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+  return area;
+}
+
+/** Rename a goal area and keep cached goals.area labels synchronized. */
+export async function updateGoalArea(
+  db: DbAdapter,
+  areaId: string,
+  name: string,
+  nowMs: number,
+): Promise<void> {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    throw new Error('Area name cannot be empty.');
+  }
+  const existing = await db.query(
+    `SELECT id FROM goal_areas WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [areaId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Goal area not found: "${areaId}"`);
+  }
+  const dup = await db.query(
+    `SELECT 1 FROM goal_areas WHERE deleted_at IS NULL AND id != ? AND LOWER(TRIM(name)) = LOWER(?) LIMIT 1`,
+    [areaId, cleanName],
+  );
+  if (dup.rows[0]) {
+    throw new DuplicateAreaError(cleanName);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE goal_areas
+            SET name = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [cleanName, nowMs, areaId],
+    },
+    {
+      sql: `UPDATE goals
+            SET area = ?, updated_at = ?, sync_state = 'pending'
+            WHERE area_id = ? AND deleted_at IS NULL`,
+      params: [cleanName, nowMs, areaId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
+/** Soft-delete a goal area only when zero non-deleted goals (active or archived) reference it. */
+export async function deleteGoalArea(
+  db: DbAdapter,
+  areaId: string,
+  nowMs: number,
+): Promise<void> {
+  const countRes = await db.query(
+    `SELECT COUNT(*) FROM goals WHERE area_id = ? AND deleted_at IS NULL`,
+    [areaId],
+  );
+  const count = asNumber(countRes.rows[0]?.[0], 0);
+  if (count > 0) {
+    throw new AreaInUseError(count);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE goal_areas
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, areaId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 export async function listGoals(db: DbAdapter): Promise<Goal[]> {

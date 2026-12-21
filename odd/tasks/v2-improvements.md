@@ -14,9 +14,9 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
 ## Tasks
 
 - [x] **T1** — `S3, S4`: SQLite v2 incremental migration, Postgres migration (`goal_areas`, `goals.area_id`, `goal_milestones.due_date`, soft-delete trigger), sync codec & seed updates · Route: inline · Risk: item 1 & item 3 · Commit: `89a3b35`
-- [x] **T2** — `S1`: Mandatory login gate, remove self-signup, session-gated loaders/mutations, login-only seeding, docs · Route: inline · Risk: item 2 · Commit: (pending commit with T3)
-- [x] **T3** — `S2`: New 5th tab "Settings" consolidating Theme, Language, Account/Sync; clean Today header & Modes · Route: inline · Risk: none · Commit: (pending commit with T2)
-- [ ] **T4** — `S3`: Goal Areas CRUD (create, rename, delete) with active+archived referential protection & dynamic goal form select · Route: inline · Risk: item 1 & item 3
+- [x] **T2** — `S1`: Mandatory login gate, remove self-signup, session-gated loaders/mutations, login-only seeding, docs · Route: inline · Risk: item 2 · Commit: `f226e8c`
+- [x] **T3** — `S2`: New 5th tab "Settings" consolidating Theme, Language, Account/Sync; clean Today header & Modes · Route: inline · Risk: none · Commit: `f226e8c`
+- [x] **T4** — `S3`: Goal Areas CRUD (create, rename, delete) with active+archived referential protection & dynamic goal form select · Route: inline · Risk: item 1 & item 3 · Commit: (pending commit)
 - [ ] **T5** — `S4`: Milestone optional `due_date` (native date picker) & edit sheet (title, date, clear date) · Route: inline · Risk: none
 - [ ] **T6** — `S5, S6`: Shared overlap validator in Day Modes + Today (including Move time slot), Habits `select` 1–7 & edit sheet · Route: inline · Risk: item 3
 - [ ] **T7** — `S1–S6`: Update `app.test.contract`, run `bun test`, `bun exact.mjs verify`, `bun run build`, and independent high-risk verifier · Route: inline + independent verifier · Risk: verification gate

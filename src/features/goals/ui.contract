@@ -6,9 +6,16 @@ shape MilestoneItem
   title: string
   completed: bool
 
+shape GoalAreaItem
+  id: string
+  name: string
+  goalCount: number
+  canDelete: bool
+
 shape GoalListItem
   id: string
   title: string
+  areaId: string
   area: string
   areaLabel: string
   targetUnit: string
@@ -24,6 +31,7 @@ shape GoalListItem
 
 shape GoalsView
   weekStartKey: string
+  areas: GoalAreaItem[]
   goals: GoalListItem[]
 
 component GoalsScreen
@@ -33,7 +41,18 @@ component GoalsScreen
     view: GoalsView
     loading: bool
     failedRead: bool
+    busy: bool
+    errorText: string
+    onAddArea: action
+    onDeleteArea: action
     onReload: action
+  state newAreaName = ""
+  action editNewArea(v: string)
+    newAreaName = v
+  action submitNewArea
+    if newAreaName.trim() != ""
+      onAddArea(newAreaName)
+      newAreaName = ""
   view
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
@@ -73,6 +92,29 @@ component GoalsScreen
                         text t("goals.nextStep", title=g.nextMilestone) font-size="0.8125rem" color="text.secondary" testId=`goal-next-${g.id}`
                       else if g.hasMilestones
                         text t("goals.allMilestonesDone") font-size="0.8125rem" color="text.secondary"
+
+          if not failedRead
+            column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-areas-card"
+              row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                text t("areas.title") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                text (view.areas.length == 1 ? t("areas.countOne", count=view.areas.length) : t("areas.countMany", count=view.areas.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+              column gap=8
+                for a in view.areas key=a.id
+                  row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`area-row-${a.id}`
+                    column flex="1 1 10rem" min-width=0 gap=2
+                      text a.name font-size="0.875rem" font-weight=500 color="text.primary" testId=`area-name-${a.id}`
+                      text (a.goalCount == 1 ? t("areas.goalCountOne", count=a.goalCount) : t("areas.goalCountMany", count=a.goalCount)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                    link href=path("editArea", a.id) aria-label=t("areas.editAria", name=a.name) testId=`edit-area-${a.id}`
+                      row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                        image "symbol:pencil" color="text.primary"
+                    button press=onDeleteArea(a.id) disabled=busy destructive=true aria-label=t("areas.deleteAria", name=a.name) testId=`delete-area-${a.id}`
+                      image "symbol:delete"
+              row flex-wrap="wrap" gap=8 align-items="center"
+                input value=newAreaName input=editNewArea submit=submitNewArea placeholder=t("areas.newPlaceholder") aria-label=t("areas.newAria") flex="1 1 12rem" min-width=0 testId="new-area-input"
+                button press=submitNewArea disabled=(busy or newAreaName.trim() == "") appearance="none" background-color=(newAreaName.trim() == "" ? "surface.subtle" : "action.primary") color=(newAreaName.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-area-btn"
+                  text t("areas.addBtn") font-size="0.875rem" font-weight=500
+              if errorText != ""
+                text errorText font-size="0.8125rem" color="signal.red" testId="areas-error"
 
 component GoalDetailScreen
   props
@@ -136,13 +178,47 @@ component GoalDetailScreen
               if errorText != ""
                 text errorText font-size="0.8125rem" color="signal.red"
 
+component EditAreaSheet
+  props
+    route: number
+    areaId: string
+    initialName: string
+    busy: bool
+    errorText: string
+    onSubmitRename: action
+    onCancel: action
+  state name = initialName
+  derive invalid = busy or name.trim() == ""
+  action editName(v: string)
+    name = v
+  action save
+    if not invalid
+      onSubmitRename(areaId, name)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`area-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label=t("common.cancel") testId="area-form-cancel"
+          image "symbol:close"
+        text t("areas.editTitle") role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="save-area-btn"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`area-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=name input=editName submit=save placeholder=t("areas.newPlaceholder") aria-label=t("areas.nameAria") autofocus=true flex=1 min-width=0 testId="edit-area-name-input"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="area-form-error"
+
 component GoalFormSheet
   props
     route: number
     isEdit: bool
     goalId: string
+    areas: GoalAreaItem[]
     initialTitle: string
-    initialArea: string
+    initialAreaId: string
     initialUnit: string
     initialTarget: number
     initialHasMilestones: bool
@@ -153,16 +229,16 @@ component GoalFormSheet
     onArchive: action
     onCancel: action
   state title = initialTitle
-  state area = initialArea
+  state areaId = (initialAreaId != "" ? initialAreaId : match areas.at(0) { case some(a) => a.id, case none => "" })
   state targetUnit = initialUnit
   state targetText = `${initialTarget}`
   state hasMilestonesStr = (initialHasMilestones ? "yes" : "no")
   derive parsedTarget = match parseNumber(targetText) { case some(n) => round(n), case none => 0 }
-  derive invalid = busy or title.trim() == "" or parsedTarget < 1
+  derive invalid = busy or title.trim() == "" or areaId == "" or parsedTarget < 1
   action editTitle(v: string)
     title = v
   action pickArea(v: string)
-    area = v
+    areaId = v
   action pickUnit(v: string)
     targetUnit = v
   action editTarget(v: string)
@@ -172,9 +248,9 @@ component GoalFormSheet
   action save
     let hasMs = hasMilestonesStr == "yes"
     if isEdit
-      onSubmitUpdate(goalId, title, area, targetUnit, parsedTarget, hasMs, false)
+      onSubmitUpdate(goalId, title, areaId, targetUnit, parsedTarget, hasMs, false)
     else
-      onSubmitCreate(title, area, targetUnit, parsedTarget, hasMs)
+      onSubmitCreate(title, areaId, targetUnit, parsedTarget, hasMs)
   action archiveGoal
     onArchive(goalId)
   view
@@ -191,11 +267,11 @@ component GoalFormSheet
             input value=title input=editTitle placeholder=t("goalForm.titlePlaceholder") aria-label=t("goalForm.titleAria") autofocus=true flex=1 min-width=0 testId="goal-title-input"
           row
             text t("goalForm.area")
-            select value=area change=pickArea aria-label=t("goalForm.areaAria") testId="goal-area-select"
-              option t("goalForm.areaWork") value="work"
-              option t("goalForm.areaStudy") value="study"
-              option t("goalForm.areaExercise") value="exercise"
-              option t("goalForm.areaPersonal") value="personal"
+            select value=areaId change=pickArea aria-label=t("goalForm.areaAria") testId="goal-area-select"
+              if areas.length == 0
+                option t("areas.emptyOption") value=""
+              for a in areas key=a.id
+                option a.name value=a.id
         section
           row
             text t("goalForm.weeklyMeasure")

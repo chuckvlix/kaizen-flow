@@ -1,14 +1,21 @@
 import type { Sources } from '../../../app.contract.d.ts';
 import {
+  AreaInUseError,
+  DuplicateAreaError,
   addGoalMilestone,
   archiveGoalById,
+  countGoalsByArea,
   createGoal,
+  createGoalArea,
+  deleteGoalArea,
   deleteGoalMilestone,
   getWeeklyOverview,
+  listGoalAreas,
   listGoalMilestones,
   listGoals,
   toggleGoalMilestone,
   updateGoal,
+  updateGoalArea,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { getIsoWeekStart } from '../../domain/dates.ts';
@@ -17,19 +24,36 @@ import {
   areaLabel,
   formatGoalTargetLabel,
   formatMinutesCompact,
+  isSpanishLocale,
   localClockInfo,
-  normalizeGoalArea,
   normalizeGoalUnit,
 } from '../shared/format.ts';
 
 function emptyGoalsView(weekStartKey: string) {
   return {
     weekStartKey,
+    areas: [],
     goals: [],
   };
 }
 
 const MAX_WEEKLY_TARGET = 10_080;
+
+function formatAreaError(err: unknown, locale: string, fallbackEn: string, fallbackEs: string): string {
+  const es = isSpanishLocale(locale);
+  if (err instanceof AreaInUseError) {
+    return es
+      ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta asociada' : 'metas asociadas'}.`
+      : `Cannot delete this area because ${err.goalCount} ${err.goalCount === 1 ? 'goal still belongs' : 'goals still belong'} to it.`;
+  }
+  if (err instanceof DuplicateAreaError) {
+    return es ? 'Ya existe un área con ese nombre.' : err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return es ? fallbackEs : fallbackEn;
+}
 
 export const goalsSources: Pick<
   Sources,
@@ -37,6 +61,9 @@ export const goalsSources: Pick<
   | 'saveNewGoal'
   | 'saveGoalEdit'
   | 'archiveGoalItem'
+  | 'createAreaItem'
+  | 'renameAreaItem'
+  | 'deleteAreaItem'
   | 'createMilestone'
   | 'toggleMilestoneItem'
   | 'removeMilestoneItem'
@@ -52,16 +79,28 @@ export const goalsSources: Pick<
 
     try {
       return await useDb(storage, async (db) => {
-        const [goals, milestones, weekly] = await Promise.all([
+        const [areas, areaCounts, goals, milestones, weekly] = await Promise.all([
+          listGoalAreas(db),
+          countGoalsByArea(db),
           listGoals(db),
           listGoalMilestones(db),
           getWeeklyOverview(db, weekStartKey),
         ]);
 
+        const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
         const progressById = new Map(weekly.goals.map((g) => [g.goal_id, g]));
 
         return {
           weekStartKey,
+          areas: areas.map((a) => {
+            const goalCount = areaCounts.get(a.id) ?? 0;
+            return {
+              id: a.id,
+              name: a.name,
+              goalCount,
+              canDelete: goalCount === 0,
+            };
+          }),
           goals: goals
             .filter((g) => !g.archived)
             .map((g) => {
@@ -73,8 +112,9 @@ export const goalsSources: Pick<
               return {
                 id: g.id,
                 title: g.title,
+                areaId: g.area_id,
                 area: g.area,
-                areaLabel: areaLabel(g.area, locale),
+                areaLabel: areaNameById.get(g.area_id) ?? areaLabel(g.area, locale),
                 targetUnit: g.target_unit,
                 weeklyTarget: g.weekly_target,
                 earned: prog?.earned ?? 0,
@@ -105,7 +145,7 @@ export const goalsSources: Pick<
   },
 
   saveNewGoal: async (
-    [title, rawArea, rawTargetUnit, weeklyTarget, hasMilestones, nowMs],
+    [title, areaId, rawTargetUnit, weeklyTarget, hasMilestones, nowMs],
     store,
     storage,
   ) => {
@@ -113,54 +153,66 @@ export const goalsSources: Pick<
     if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
+    if (!areaId.trim()) return { ok: false, error: 'Choose a goal area.' };
     if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
       return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
     }
-    await useDb(storage, (db) =>
-      createGoal(
-        db,
-        {
-          title: cleanTitle,
-          area: normalizeGoalArea(rawArea),
-          targetUnit: normalizeGoalUnit(rawTargetUnit),
-          weeklyTarget: Math.round(weeklyTarget),
-          hasMilestones,
-        },
-        nowMs,
-        undefined,
-        session.user.id,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        createGoal(
+          db,
+          {
+            title: cleanTitle,
+            areaId: areaId.trim(),
+            area: '',
+            targetUnit: normalizeGoalUnit(rawTargetUnit),
+            weeklyTarget: Math.round(weeklyTarget),
+            hasMilestones,
+          },
+          nowMs,
+          undefined,
+          session.user.id,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not save goal.' };
+    }
   },
 
   saveGoalEdit: async (
-    [goalId, title, rawArea, rawTargetUnit, weeklyTarget, hasMilestones, archived, nowMs],
+    [goalId, title, areaId, rawTargetUnit, weeklyTarget, hasMilestones, archived, nowMs],
     store,
     storage,
   ) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
+    if (!areaId.trim()) return { ok: false, error: 'Choose a goal area.' };
     if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
       return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
     }
-    await useDb(storage, (db) =>
-      updateGoal(
-        db,
-        goalId,
-        {
-          title: cleanTitle,
-          area: normalizeGoalArea(rawArea),
-          targetUnit: normalizeGoalUnit(rawTargetUnit),
-          weeklyTarget: Math.round(weeklyTarget),
-          hasMilestones,
-          archived,
-        },
-        nowMs,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        updateGoal(
+          db,
+          goalId,
+          {
+            title: cleanTitle,
+            areaId: areaId.trim(),
+            area: '',
+            targetUnit: normalizeGoalUnit(rawTargetUnit),
+            weeklyTarget: Math.round(weeklyTarget),
+            hasMilestones,
+            archived,
+          },
+          nowMs,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not update goal.' };
+    }
   },
 
   archiveGoalItem: async ([goalId, nowMs], store, storage) => {
@@ -170,6 +222,58 @@ export const goalsSources: Pick<
       return { ok: true, error: '' };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'Could not archive goal.' };
+    }
+  },
+
+  createAreaItem: async ([name, locale, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
+    const cleanName = name.trim();
+    if (!cleanName) {
+      return { ok: false, error: es ? 'Ingrese un nombre para el área.' : 'Enter an area name.' };
+    }
+    try {
+      await useDb(storage, (db) =>
+        createGoalArea(db, cleanName, nowMs, undefined, session.user.id),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatAreaError(err, locale, 'Could not create area.', 'No se pudo crear el área.'),
+      };
+    }
+  },
+
+  renameAreaItem: async ([areaId, name, locale, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
+    const cleanName = name.trim();
+    if (!cleanName) {
+      return { ok: false, error: es ? 'Ingrese un nombre para el área.' : 'Enter an area name.' };
+    }
+    try {
+      await useDb(storage, (db) => updateGoalArea(db, areaId, cleanName, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatAreaError(err, locale, 'Could not update area.', 'No se pudo actualizar el área.'),
+      };
+    }
+  },
+
+  deleteAreaItem: async ([areaId, locale, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    try {
+      await useDb(storage, (db) => deleteGoalArea(db, areaId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatAreaError(err, locale, 'Could not delete area.', 'No se pudo eliminar el área.'),
+      };
     }
   },
 

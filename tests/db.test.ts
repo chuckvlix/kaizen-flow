@@ -7,10 +7,14 @@ import {
   addModeBlock,
   archiveGoalById,
   archiveHabit,
+  AreaInUseError,
   completeDayShutdown,
+  countGoalsByArea,
   createDayMode,
   createGoal,
+  createGoalArea,
   createHabit,
+  deleteGoalArea,
   deleteGoalMilestone,
   deleteModeBlock,
   ensureSeeded,
@@ -19,6 +23,7 @@ import {
   getWeeklyOverview,
   listAllModeBlocks,
   listDayModes,
+  listGoalAreas,
   listGoalMilestones,
   listGoals,
   listHabits,
@@ -32,6 +37,7 @@ import {
   updateBlockStatus,
   updateDayMode,
   updateGoal,
+  updateGoalArea,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
@@ -665,6 +671,50 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(msCols.rows.some((r) => String(r[1]) === 'due_date')).toBe(true);
       const msRes = await adapter.query(`SELECT due_date FROM goal_milestones WHERE id = 'ms-1'`);
       expect(msRes.rows[0][0]).toBeNull();
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('manages Goal Areas CRUD and blocks deletion when referenced by active or archived goals', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      // Create custom area, reject empty & case-insensitive duplicate.
+      const finance = await createGoalArea(adapter, '  Finance  ', 1100, undefined, 'u-1');
+      expect(finance.name).toBe('Finance');
+      expect(finance.sync_state).toBe('pending');
+      await expect(createGoalArea(adapter, '   ', 1200)).rejects.toThrow();
+      await expect(createGoalArea(adapter, 'finance', 1200)).rejects.toThrow();
+
+      // Rename updates both goal_areas and referencing goals.area.
+      const activeGoal = await createGoal(
+        adapter,
+        { title: 'Build emergency fund', areaId: finance.id, area: '', targetUnit: 'sessions', weeklyTarget: 1, hasMilestones: false },
+        1300,
+      );
+      await updateGoalArea(adapter, finance.id, 'Personal Finance', 1400);
+      const areasAfterRename = await listGoalAreas(adapter);
+      expect(areasAfterRename.find((a) => a.id === finance.id)?.name).toBe('Personal Finance');
+      const goalsAfterRename = await listGoals(adapter);
+      expect(goalsAfterRename.find((g) => g.id === activeGoal.id)?.area).toBe('Personal Finance');
+
+      // Block deleting an area referenced by an active goal.
+      await expect(deleteGoalArea(adapter, finance.id, 1500)).rejects.toBeInstanceOf(AreaInUseError);
+
+      // Archive the goal — deleting the area MUST STILL be blocked because deleted_at IS NULL.
+      await archiveGoalById(adapter, activeGoal.id, 1600);
+      const counts = await countGoalsByArea(adapter);
+      expect(counts.get(finance.id)).toBe(1);
+      await expect(deleteGoalArea(adapter, finance.id, 1700)).rejects.toBeInstanceOf(AreaInUseError);
+
+      // Unused area deletes cleanly (soft-delete).
+      const unused = await createGoalArea(adapter, 'Hobbies', 1800, undefined, 'u-1');
+      await deleteGoalArea(adapter, unused.id, 1900);
+      const finalAreas = await listGoalAreas(adapter);
+      expect(finalAreas.some((a) => a.id === unused.id)).toBe(false);
     } finally {
       raw.close();
     }
