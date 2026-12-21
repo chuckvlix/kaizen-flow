@@ -4,6 +4,8 @@ use Reply from "../today/ui.contract"
 shape MilestoneItem
   id: string
   title: string
+  dueDate: string
+  dueDateLabel: string
   completed: bool
 
 shape GoalAreaItem
@@ -127,12 +129,16 @@ component GoalDetailScreen
     onDeleteMilestone: action
     onBack: action
   state draftMilestone = ""
+  state draftDueDate = ""
   action editDraft(v: string)
     draftMilestone = v
+  action editDraftDueDate(v: string)
+    draftDueDate = v
   action submitMilestone
     if draftMilestone.trim() != ""
-      onAddMilestone(goal.id, draftMilestone)
+      onAddMilestone(goal.id, draftMilestone, draftDueDate)
       draftMilestone = ""
+      draftDueDate = ""
   view
     column navigationKey=`${route}` navigationScroll=`goal-detail-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" gap=8 padding="8px 16px"
@@ -163,20 +169,73 @@ component GoalDetailScreen
               else
                 column gap=8
                   for m in goal.milestones key=m.id
-                    row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color=(m.completed ? "surface.subtle" : "surface.card")
+                    row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color=(m.completed ? "surface.subtle" : "surface.card") testId=`milestone-row-${m.id}`
                       button press=onToggleMilestone(m.id, not m.completed) disabled=busy appearance="none" padding=0 min-width=36 min-height=36 flex-shrink=0 background-color="transparent" display="flex" align-items="center" justify-content="center" aria-label=(m.completed ? t("goalDetail.markIncomplete", title=m.title) : t("goalDetail.completeItem", title=m.title))
                         row min-width=24 min-height=24 padding=4 box-sizing="border-box" border-radius=999 display="flex" align-items="center" justify-content="center" background-color=(m.completed ? "action.primary" : "surface.card") border-width=(m.completed ? 0 : 1) border-style="solid" border-color="border.strong"
                           if m.completed
                             image "symbol:checkmark" color="ink.on-action" font-size="0.75rem"
-                      text m.title flex="1 1 10rem" min-width=0 font-size="0.875rem" font-weight=(m.completed ? 400 : 500) color=(m.completed ? "text.secondary" : "text.primary")
+                      column flex="1 1 10rem" min-width=0 gap=2
+                        text m.title font-size="0.875rem" font-weight=(m.completed ? 400 : 500) color=(m.completed ? "text.secondary" : "text.primary")
+                        if m.dueDateLabel != ""
+                          text t("goalDetail.dueLabel", date=m.dueDateLabel) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary" testId=`milestone-due-${m.id}`
+                      link href=path("editMilestone", goal.id, m.id) aria-label=t("goalDetail.editItem", title=m.title) testId=`edit-milestone-${m.id}`
+                        row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                          image "symbol:pencil" color="text.primary"
                       button press=onDeleteMilestone(m.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=m.title)
                         image "symbol:delete"
               row flex-wrap="wrap" gap=8 align-items="center"
-                input value=draftMilestone input=editDraft submit=submitMilestone placeholder=t("goalDetail.newMilestonePlaceholder") aria-label=t("goalDetail.newMilestoneAria") flex="1 1 12rem" min-width=0 testId="new-milestone-input"
+                input value=draftMilestone input=editDraft submit=submitMilestone placeholder=t("goalDetail.newMilestonePlaceholder") aria-label=t("goalDetail.newMilestoneAria") flex="2 1 12rem" min-width=0 testId="new-milestone-input"
+                input type="date" value=draftDueDate input=editDraftDueDate aria-label=t("goalDetail.newDueDateAria") flex="1 1 9rem" min-width=0 testId="new-milestone-date"
                 button press=submitMilestone disabled=(busy or draftMilestone.trim() == "") appearance="none" background-color=(draftMilestone.trim() == "" ? "surface.subtle" : "action.primary") color=(draftMilestone.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-milestone-btn"
                   text t("goalDetail.addStep") font-size="0.875rem" font-weight=500
               if errorText != ""
                 text errorText font-size="0.8125rem" color="signal.red"
+
+component EditMilestoneSheet
+  props
+    route: number
+    milestoneId: string
+    initialTitle: string
+    initialDueDate: string
+    busy: bool
+    errorText: string
+    onSubmitSave: action
+    onCancel: action
+  state title = initialTitle
+  state dueDate = initialDueDate
+  derive invalid = busy or title.trim() == ""
+  action editTitle(v: string)
+    title = v
+  action editDueDate(v: string)
+    dueDate = v
+  action clearDueDate
+    dueDate = ""
+  action save
+    if not invalid
+      onSubmitSave(milestoneId, title, dueDate)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`milestone-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label=t("common.cancel") testId="milestone-form-cancel"
+          image "symbol:close"
+        text t("goalDetail.editMilestoneTitle") role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="save-milestone-btn"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`milestone-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=title input=editTitle submit=save placeholder=t("goalDetail.newMilestonePlaceholder") aria-label=t("goalDetail.newMilestoneAria") autofocus=true flex=1 min-width=0 testId="edit-milestone-title"
+          row align-items="center" gap=8
+            text t("goalDetail.dueDateLabel")
+            input type="date" value=dueDate input=editDueDate aria-label=t("goalDetail.newDueDateAria") flex=1 min-width=0 testId="edit-milestone-date"
+          if dueDate != ""
+            row
+              button press=clearDueDate disabled=busy appearance="none" padding="6px 12px" border-radius=8 background-color="surface.subtle" testId="clear-milestone-date"
+                text t("goalDetail.clearDate") font-size="0.8125rem" font-weight=500 color="text.primary"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="milestone-form-error"
 
 component EditAreaSheet
   props

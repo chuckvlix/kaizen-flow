@@ -38,6 +38,7 @@ import {
   updateDayMode,
   updateGoal,
   updateGoalArea,
+  updateGoalMilestone,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
@@ -715,6 +716,44 @@ describe('SQLite schema, seeding & repository operations', () => {
       await deleteGoalArea(adapter, unused.id, 1900);
       const finalAreas = await listGoalAreas(adapter);
       expect(finalAreas.some((a) => a.id === unused.id)).toBe(false);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('supports optional due_date on goal milestones, editing title/date, and clearing date', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const goals = await listGoals(adapter);
+      const goal = goals[0];
+
+      // Add without due date and with valid due date.
+      const mNoDate = await addGoalMilestone(adapter, goal.id, 'Draft outline', 1100, undefined, 'u-1', null);
+      const mWithDate = await addGoalMilestone(adapter, goal.id, 'Ship beta', 1200, undefined, 'u-1', '2027-01-15');
+      expect(mNoDate.due_date).toBeNull();
+      expect(mWithDate.due_date).toBe('2027-01-15');
+
+      // Reject non-existent date.
+      await expect(
+        addGoalMilestone(adapter, goal.id, 'Bad date', 1300, undefined, 'u-1', '2026-02-30'),
+      ).rejects.toThrow();
+
+      // Edit title and due date.
+      await updateGoalMilestone(adapter, mNoDate.id, 'Finalize outline', '2027-01-20', 1400);
+      let milestones = await listGoalMilestones(adapter);
+      const edited = milestones.find((m) => m.id === mNoDate.id)!;
+      expect(edited.title).toBe('Finalize outline');
+      expect(edited.due_date).toBe('2027-01-20');
+      expect(edited.sync_state).toBe('pending');
+
+      // Clear due date back to null.
+      await updateGoalMilestone(adapter, mWithDate.id, 'Ship beta v1', null, 1500);
+      milestones = await listGoalMilestones(adapter);
+      const cleared = milestones.find((m) => m.id === mWithDate.id)!;
+      expect(cleared.title).toBe('Ship beta v1');
+      expect(cleared.due_date).toBeNull();
     } finally {
       raw.close();
     }

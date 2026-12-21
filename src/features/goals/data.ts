@@ -16,12 +16,14 @@ import {
   toggleGoalMilestone,
   updateGoal,
   updateGoalArea,
+  updateGoalMilestone,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
-import { getIsoWeekStart } from '../../domain/dates.ts';
+import { getIsoWeekStart, normalizeOptionalDateKey } from '../../domain/dates.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
 import {
   areaLabel,
+  formatDueDateLabel,
   formatGoalTargetLabel,
   formatMinutesCompact,
   isSpanishLocale,
@@ -65,6 +67,7 @@ export const goalsSources: Pick<
   | 'renameAreaItem'
   | 'deleteAreaItem'
   | 'createMilestone'
+  | 'editMilestoneItem'
   | 'toggleMilestoneItem'
   | 'removeMilestoneItem'
 > = {
@@ -130,6 +133,8 @@ export const goalsSources: Pick<
                 milestones: goalMilestones.map((m) => ({
                   id: m.id,
                   title: m.title,
+                  dueDate: m.due_date ?? '',
+                  dueDateLabel: formatDueDateLabel(m.due_date, locale),
                   completed: m.completed_at !== null,
                 })),
               };
@@ -277,15 +282,37 @@ export const goalsSources: Pick<
     }
   },
 
-  createMilestone: async ([goalId, title, nowMs], store, storage) => {
+  createMilestone: async ([goalId, title, dueDate, nowMs], store, storage) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a milestone title.' };
+    const checkedDate = normalizeOptionalDateKey(dueDate);
+    if (!checkedDate.ok) {
+      return { ok: false, error: 'Enter a valid due date (YYYY-MM-DD).' };
+    }
     await useDb(storage, (db) =>
-      addGoalMilestone(db, goalId, cleanTitle, nowMs, undefined, session.user.id),
+      addGoalMilestone(db, goalId, cleanTitle, nowMs, undefined, session.user.id, checkedDate.value),
     );
     return { ok: true, error: '' };
+  },
+
+  editMilestoneItem: async ([milestoneId, title, dueDate, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return { ok: false, error: 'Enter a milestone title.' };
+    const checkedDate = normalizeOptionalDateKey(dueDate);
+    if (!checkedDate.ok) {
+      return { ok: false, error: 'Enter a valid due date (YYYY-MM-DD).' };
+    }
+    try {
+      await useDb(storage, (db) =>
+        updateGoalMilestone(db, milestoneId, cleanTitle, checkedDate.value, nowMs),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not update milestone.' };
+    }
   },
 
   toggleMilestoneItem: async ([milestoneId, completed, nowMs], store, storage) => {

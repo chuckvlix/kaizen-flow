@@ -6,6 +6,7 @@ import {
   getIsoWeekDates,
   getIsoWeekStart,
   getWeekday,
+  normalizeOptionalDateKey,
   parseDateKey,
 } from '../src/domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
@@ -43,6 +44,15 @@ describe('dates utilities', () => {
     ]);
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(formatMinute(8 * 60 + 30)).toBe('08:30');
+  });
+
+  test('normalizeOptionalDateKey handles blank, valid dates, and invalid dates', () => {
+    expect(normalizeOptionalDateKey('')).toEqual({ ok: true, value: null });
+    expect(normalizeOptionalDateKey('   ')).toEqual({ ok: true, value: null });
+    expect(normalizeOptionalDateKey(null)).toEqual({ ok: true, value: null });
+    expect(normalizeOptionalDateKey(' 2027-01-15 ')).toEqual({ ok: true, value: '2027-01-15' });
+    expect(normalizeOptionalDateKey('2026-02-30')).toEqual({ ok: false });
+    expect(normalizeOptionalDateKey('15/01/2027')).toEqual({ ok: false });
     expect(blockDurationMinutes(510, 630)).toBe(120);
   });
 

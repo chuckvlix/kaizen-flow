@@ -65,3 +65,17 @@ export function formatMinute(minute: number): string {
 export function blockDurationMinutes(startMinute: number, endMinute: number): number {
   return Math.max(0, endMinute - startMinute);
 }
+
+/** Validate an optional YYYY-MM-DD date string (blank/null maps to null). */
+export function normalizeOptionalDateKey(
+  raw: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false } {
+  const clean = (raw ?? '').trim();
+  if (!clean) return { ok: true, value: null };
+  try {
+    parseDateKey(clean);
+    return { ok: true, value: clean };
+  } catch {
+    return { ok: false };
+  }
+}

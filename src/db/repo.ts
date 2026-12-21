@@ -1,5 +1,10 @@
 import type { SQLCommand, SQLValue } from '../../app.contract.d.ts';
-import { blockDurationMinutes, getIsoWeekDates, parseDateKey } from '../domain/dates.ts';
+import {
+  blockDurationMinutes,
+  getIsoWeekDates,
+  normalizeOptionalDateKey,
+  parseDateKey,
+} from '../domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../domain/kaizen.ts';
 import {
   createDayInstance,
@@ -1421,6 +1426,10 @@ export async function addGoalMilestone(
   userId: string | null = null,
   dueDate: string | null = null,
 ): Promise<GoalMilestone> {
+  const checkedDate = normalizeOptionalDateKey(dueDate);
+  if (!checkedDate.ok) {
+    throw new Error(`Invalid milestone due date: "${dueDate}"`);
+  }
   const maxRes = await db.query(
     `SELECT COALESCE(MAX(sort_order), -1) FROM goal_milestones WHERE goal_id = ? AND deleted_at IS NULL`,
     [goalId],
@@ -1433,7 +1442,7 @@ export async function addGoalMilestone(
     title,
     sort_order: sortOrder,
     completed_at: null,
-    due_date: dueDate,
+    due_date: checkedDate.value,
     updated_at: nowMs,
     deleted_at: null,
     sync_state: 'pending',
@@ -1455,6 +1464,40 @@ export async function addGoalMilestone(
     MARK_GUEST_DIRTY_CMD,
   ]);
   return milestone;
+}
+
+/** Update a goal milestone's title and optional tentative due date (null clears it). */
+export async function updateGoalMilestone(
+  db: DbAdapter,
+  milestoneId: string,
+  title: string,
+  dueDate: string | null,
+  nowMs: number,
+): Promise<void> {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) {
+    throw new Error('Milestone title cannot be empty.');
+  }
+  const checkedDate = normalizeOptionalDateKey(dueDate);
+  if (!checkedDate.ok) {
+    throw new Error(`Invalid milestone due date: "${dueDate}"`);
+  }
+  const existing = await db.query(
+    `SELECT id FROM goal_milestones WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [milestoneId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Milestone not found: "${milestoneId}"`);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE goal_milestones
+            SET title = ?, due_date = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [cleanTitle, checkedDate.value, nowMs, milestoneId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Toggle a goal milestone's completion state. */

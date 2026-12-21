@@ -1,4 +1,4 @@
-import { formatDateKey } from '../../domain/dates.ts';
+import { formatDateKey, parseDateKey } from '../../domain/dates.ts';
 import type {
   BlockCategory,
   BlockStatus,
@@ -181,4 +181,23 @@ export function formatWeekdaysLabel(weekdays: number[], locale = 'en'): string {
   if (sorted.join(',') === '0,6') return es ? 'Sáb–Dom' : 'Sat–Sun';
   const names = es ? WEEKDAY_SHORT_ES : WEEKDAY_SHORT_EN;
   return sorted.map((w) => names[w]).join(', ');
+}
+
+const MONTH_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** Format an optional YYYY-MM-DD due date for compact UI display (empty string if null). */
+export function formatDueDateLabel(dueDate: string | null, locale = 'en'): string {
+  if (!dueDate) return '';
+  try {
+    const d = parseDateKey(dueDate);
+    const day = d.getUTCDate();
+    const month = d.getUTCMonth();
+    const year = d.getUTCFullYear();
+    return isSpanishLocale(locale)
+      ? `${day} ${MONTH_SHORT_ES[month]} ${year}`
+      : `${MONTH_SHORT_EN[month]} ${day}, ${year}`;
+  } catch {
+    return dueDate;
+  }
 }
