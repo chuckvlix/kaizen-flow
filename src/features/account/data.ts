@@ -131,11 +131,16 @@ export const accountSources: Pick<
           }
         });
       } catch {
-        // Offline fallback right after login: seed pristine starter rows only if DB is empty.
+        // Offline fallback right after login: wipe any prior user's local DB first so accounts never leak,
+        // then seed pristine starter rows only if the DB is empty.
         try {
-          await useDb(storage, (db) =>
-            ensureUserSeeded(db, s.user.id, nowMs, undefined, true),
-          );
+          await useDb(storage, async (db) => {
+            const previousOwner = await getSyncMeta(db, 'owner_user_id');
+            if (previousOwner && previousOwner !== s.user.id) {
+              await clearLocalUserData(db);
+            }
+            await ensureUserSeeded(db, s.user.id, nowMs, undefined, true);
+          });
         } catch {
           // Keep existing local data intact if storage is unavailable (e.g. bake).
         }

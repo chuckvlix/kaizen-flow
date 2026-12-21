@@ -160,8 +160,10 @@ begin
 end;
 $$;
 
+-- Named with `_z_` so `goal_areas_sync_before_write` runs first (LWW skips stale soft-deletes before FK check).
 drop trigger if exists goal_areas_prevent_used_delete on public.goal_areas;
-create trigger goal_areas_prevent_used_delete
+drop trigger if exists goal_areas_z_prevent_used_delete on public.goal_areas;
+create trigger goal_areas_z_prevent_used_delete
   before update or delete on public.goal_areas
   for each row execute function public.kaizen_prevent_used_area_delete();
 

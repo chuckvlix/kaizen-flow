@@ -1107,7 +1107,8 @@ describe('Offline-first LWW sync engine', () => {
       const report = await syncWithCloud(db2.adapter, remote, 'user-1', 2300);
       expect(report.pushed).toBe(2);
       expect(report.pendingRemaining).toBe(0);
-      expect(remote.tables.get('goal_areas')!.size).toBe(expectedAreas + 1);
+      // Name-based reconciliation deduplicates the kept Personal area into the remote row (zero duplicate areas).
+      expect(remote.tables.get('goal_areas')!.size).toBe(expectedAreas);
       expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
       expect(remote.tables.get('goals')!.size).toBe(expectedGoals + 1);
       expect(remote.tables.get('goals')!.has(customGoal.id)).toBe(true);
@@ -1196,8 +1197,136 @@ describe('Offline-first LWW sync engine', () => {
     expect(sql).toContain('goal_areas_sync_before_write');
     expect(sql).toContain('kaizen_sync_before_write');
     expect(sql).toContain('kaizen_prevent_used_area_delete');
+    expect(sql).toContain('goal_areas_z_prevent_used_delete');
     expect(sql).toContain('security invoker');
     expect(sql).toContain('references public.goal_areas(id) on delete restrict');
     expect(sql).toContain('add column if not exists due_date text null');
+  });
+
+  test('regression: offline fallback schedule stays unowned so first sync prunes cleanly without leaking', async () => {
+    const db1 = createMemoryDb();
+    const db2 = createMemoryDb();
+    const remote = new InMemoryRemoteSync();
+    try {
+      await migrateDb(db1.adapter);
+      await migrateDb(db2.adapter);
+
+      // Device 1 establishes real cloud account.
+      await ensureUserSeeded(db1.adapter, 'user-1', 1000);
+      await getOrCreateDaySchedule(db1.adapter, '2026-12-16', 1100, undefined, 'user-1');
+      await syncWithCloud(db1.adapter, remote, 'user-1', 1200);
+      const expectedModes = remote.tables.get('day_modes')!.size;
+      const expectedBlocks = remote.tables.get('day_blocks')!.size;
+      const expectedGoals = remote.tables.get('goals')!.size;
+
+      // Device 2 hits offline login fallback (markFallbackPristine=true), opens Today, then creates 1 custom goal.
+      await ensureUserSeeded(db2.adapter, 'user-1', 2000, undefined, true);
+      const fallbackDay = await getOrCreateDaySchedule(db2.adapter, '2026-12-16', 2100, undefined, 'user-1');
+      expect(fallbackDay.instance.user_id).toBeNull();
+      expect(fallbackDay.blocks.every((b) => b.user_id === null)).toBe(true);
+
+      await createGoal(
+        db2.adapter,
+        { title: 'Offline Real Edit', area: 'personal', targetUnit: 'sessions', weeklyTarget: 2, hasMilestones: false },
+        2200,
+      );
+
+      // Next online sync prunes ALL untouched fallback rows and pushes ONLY the custom goal + its reconciled area.
+      const report = await syncWithCloud(db2.adapter, remote, 'user-1', 2300);
+      expect(report.pushed).toBe(2);
+      expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
+      expect(remote.tables.get('day_blocks')!.size).toBe(expectedBlocks);
+      expect(remote.tables.get('goals')!.size).toBe(expectedGoals + 1);
+    } finally {
+      db1.raw.close();
+      db2.raw.close();
+    }
+  });
+
+  test('regression: offline login fallback wipes prior user local DB when a different user signs in', async () => {
+    const db = createMemoryDb();
+    const store = createMemoryStore();
+    const fakeStorage = {
+      sqlite: {
+        open: async () => ({
+          execute: db.adapter.execute,
+          query: db.adapter.query,
+          transaction: db.adapter.transaction,
+          close: async () => {},
+        }),
+      },
+    } as unknown as Parameters<typeof accountSources.signInAccount>[2];
+
+    globalThis.fetch = (async (url: unknown) => {
+      const target = String(url);
+      if (target.endsWith('/auth/v1/token?grant_type=password')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'tok-b',
+            refresh_token: 'ref-b',
+            expires_in: 3600,
+            user: { id: 'user-b', email: 'b@kaizen.test', is_anonymous: false },
+          }),
+          { status: 200 },
+        );
+      }
+      // Return immediate 400 error so PostgREST fails fast without retry backoff.
+      return new Response(JSON.stringify({ message: 'Offline' }), { status: 400 });
+    }) as typeof fetch;
+
+    try {
+      await migrateDb(db.adapter);
+      await ensureUserSeeded(db.adapter, 'user-a', 1000);
+      await createGoal(
+        db.adapter,
+        { title: 'User A Private Goal', area: 'work', targetUnit: 'sessions', weeklyTarget: 1, hasMilestones: false },
+        1100,
+        undefined,
+        'user-a',
+      );
+
+      const res = await accountSources.signInAccount(['b@kaizen.test', 'secret123', 2000], store, fakeStorage);
+      expect(res.ok).toBe(true);
+      const goals = await listGoals(db.adapter);
+      expect(goals.some((g) => g.title === 'User A Private Goal')).toBe(false);
+    } finally {
+      db.raw.close();
+    }
+  });
+
+  test('regression: sync reconciles duplicate v1->v2 goal_areas by name without creating duplicates', async () => {
+    const db = createMemoryDb();
+    const remote = new InMemoryRemoteSync();
+    try {
+      await migrateDb(db.adapter);
+      // Local v1->v2 client backfilled 'Work' with cli-work; server already created srv-work.
+      await db.adapter.transaction([
+        {
+          sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('cli-work', 'user-1', 'Work', 0, 1000, NULL, 'pending')`,
+        },
+        {
+          sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+                VALUES ('g-1', 'user-1', 'Launch', 'cli-work', 'Work', 'sessions', 2, 0, 0, 1000, NULL, 'synced')`,
+        },
+        { sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', 'user-1')` },
+      ]);
+      remote.putDirect('goal_areas', {
+        id: 'srv-work',
+        user_id: 'user-1',
+        name: 'Work',
+        sort_order: 0,
+        updated_at: 1000,
+        deleted_at: null,
+      });
+
+      await syncWithCloud(db.adapter, remote, 'user-1', 2000);
+      expect(remote.tables.get('goal_areas')!.size).toBe(1);
+      expect(remote.tables.get('goal_areas')!.has('srv-work')).toBe(true);
+      const goals = await listGoals(db.adapter);
+      expect(goals[0].area_id).toBe('srv-work');
+    } finally {
+      db.raw.close();
+    }
   });
 });

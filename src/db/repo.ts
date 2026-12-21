@@ -834,6 +834,20 @@ export async function getOrCreateDaySchedule(
   let instance = await getDayInstanceRow(db, dateKey);
 
   if (!instance) {
+    const metaRes = await db.query(
+      `SELECT key, value FROM sync_meta WHERE key IN ('owner_user_id', 'guest_pristine')`,
+    );
+    let ownerUserId = '';
+    let guestPristine = '';
+    for (const row of metaRes.rows) {
+      const k = asString(row[0]);
+      if (k === 'owner_user_id') ownerUserId = asString(row[1]);
+      if (k === 'guest_pristine') guestPristine = asString(row[1]);
+    }
+    // Keep auto-materialized schedule rows unowned while the DB holds unowned fallback seeds,
+    // so pruneUntouchedSeedRows can remove them cleanly if the user edits offline before first sync.
+    const effectiveUserId = !ownerUserId && guestPristine === '1' ? null : userId;
+
     const existingAny = await db.query(
       `SELECT id FROM day_instances WHERE date_key = ? LIMIT 1`,
       [dateKey],
@@ -842,8 +856,8 @@ export async function getOrCreateDaySchedule(
     const chosenMode = selectModeForDate(modes, dateKey);
     const modeBlocks = chosenMode ? await listModeBlocks(db, chosenMode.id) : [];
 
-    instance = createDayInstance(dateKey, chosenMode, nowMs, nextId, userId);
-    const blocks = materializeDayBlocks(modeBlocks, dateKey, nowMs, nextId, userId);
+    instance = createDayInstance(dateKey, chosenMode, nowMs, nextId, effectiveUserId);
+    const blocks = materializeDayBlocks(modeBlocks, dateKey, nowMs, nextId, effectiveUserId);
 
     const commands: SQLCommand[] = [];
     if (existingAny.rows[0]) {
@@ -854,7 +868,7 @@ export async function getOrCreateDaySchedule(
               SET user_id = COALESCE(user_id, ?), mode_id = ?, shutdown_minute = ?, shutdown_completed_at = NULL,
                   reflection_note = '', updated_at = ?, deleted_at = NULL, sync_state = 'pending'
               WHERE id = ?`,
-        params: [userId, instance.mode_id, instance.shutdown_minute, nowMs, revivedId],
+        params: [effectiveUserId, instance.mode_id, instance.shutdown_minute, nowMs, revivedId],
       });
     } else {
       commands.push(insertDayInstanceCommand(instance));

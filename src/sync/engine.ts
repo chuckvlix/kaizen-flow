@@ -432,6 +432,47 @@ async function applyRemoteTableRows(
       continue;
     }
 
+    // Reconcile non-deleted goal_areas by case-insensitive trimmed name to prevent duplicates
+    // when upgrading v1->v2 or creating the same area offline on two devices.
+    if (table === 'goal_areas' && (remoteRow.deleted_at === null || remoteRow.deleted_at === undefined)) {
+      const remoteName = String(remoteRow.name ?? '').trim().toLowerCase();
+      if (remoteName.length > 0) {
+        const sameName = await db.query(
+          `SELECT id, name, updated_at FROM goal_areas
+           WHERE deleted_at IS NULL AND id != ? AND LOWER(TRIM(name)) = ? LIMIT 1`,
+          [id, remoteName],
+        );
+        if (sameName.rows[0]) {
+          const dupId = asString(sameName.rows[0][0]);
+          const dupName = asString(sameName.rows[0][1]);
+          const dupUpdatedAt = asNumber(sameName.rows[0][2]);
+          commands.push({
+            sql: `INSERT INTO goal_areas (${colsWithSync.join(', ')})
+                  VALUES (${placeholders})
+                  ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
+            params: remoteRowToSqliteParams(table, remoteRow),
+          });
+          commands.push({
+            sql: `UPDATE goals SET area_id = ? WHERE area_id = ?`,
+            params: [id, dupId],
+          });
+          commands.push({
+            sql: `DELETE FROM goal_areas WHERE id = ?`,
+            params: [dupId],
+          });
+          if (dupUpdatedAt > remoteUpdatedAt) {
+            // Preserve the newer local row's name/casing on the canonical remote id and keep it pending.
+            commands.push({
+              sql: `UPDATE goal_areas SET name = ?, updated_at = ?, sync_state = 'pending' WHERE id = ?`,
+              params: [dupName, dupUpdatedAt, id],
+            });
+          }
+          pulled += 1;
+          continue;
+        }
+      }
+    }
+
     // Guard natural unique keys (day_instances.date_key, habit_logs.(habit_id,date_key), kaizen_reviews.week_start_key)
     // when two devices independently created the same date/week row with different UUIDs.
     if (spec.naturalKeyColumns && spec.naturalKeyColumns.length > 0) {
