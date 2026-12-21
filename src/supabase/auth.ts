@@ -47,10 +47,6 @@ export class AuthError extends Error {
   }
 }
 
-export type SignUpOutcome =
-  | { status: 'signed_in'; session: SupabaseSession }
-  | { status: 'confirmation_required'; email: string };
-
 const ENDED_REFRESH_CODES = [
   'refresh_token_not_found',
   'refresh_token_already_used',
@@ -217,28 +213,6 @@ export function signInWithPassword(
       password,
     }),
   );
-}
-
-/** Create a new Supabase account with email and password. */
-export function signUpWithPassword(
-  store: Store,
-  email: string,
-  password: string,
-  nowMs: number,
-): Promise<SignUpOutcome> {
-  const cleanEmail = email.trim();
-  return exclusive(store, async () => {
-    const { status, data } = await postAuthJson('signup', {
-      email: cleanEmail,
-      password,
-    });
-    if (typeof data.access_token === 'string' && typeof data.refresh_token === 'string') {
-      const s = parseSessionReply(data, status, nowMs);
-      store.set(SESSION, JSON.stringify(s));
-      return { status: 'signed_in', session: s };
-    }
-    return { status: 'confirmation_required', email: cleanEmail };
-  });
 }
 
 /** Sign out locally and revoke the remote refresh token best-effort. */

@@ -3,6 +3,8 @@
   "nav.goals": "Goals",
   "nav.kaizen": "Kaizen",
   "nav.modes": "Modes",
+  "nav.settings": "Settings",
+  "settings.title": "Settings",
   "common.today": "Today",
   "common.thisWeek": "This Week",
   "common.cancel": "Cancel",
@@ -246,11 +248,12 @@
   "account.signOut": "Sign Out",
   "account.signInOrCreate": "Sign In / Create Account",
   "account.signIn": "Sign In",
-  "account.createAccount": "Create Account",
-  "account.action": "Action",
-  "account.authModeAria": "Auth Mode",
+  "account.signingIn": "Signing In…",
+  "account.loginSubtitle": "Authorized access only",
+  "account.emailLabel": "Email",
+  "account.passwordLabel": "Password",
   "account.emailAria": "Email",
   "account.passwordPlaceholder": "Password",
   "account.passwordAria": "Password",
-  "account.footer": "Your local SQLite schedule always works offline. Sign in to sync across Web and Mobile."
+  "account.authorizedOnlyFooter": "Accounts are provisioned by an administrator. Once signed in, your schedule works offline and syncs with the cloud."
 }

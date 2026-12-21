@@ -14,7 +14,17 @@ An **offline-first** personal execution manager for Web and Mobile built with th
 
 - **SQLite-First Offline Core (`src/db/`, `app:/data/kaizen.db`):** Every read and write targets local SQLite first so scheduling, habit tracking, and guided shutdown work instantaneously without network access.
 - **Pure Domain Logic (`src/domain/`):** Day Mode selection, lazy daily instantiation, cross-day block moves, weekly goal/habit rollups, shutdown guards, and Kaizen friction aggregation.
-- **Modular Sync Layer (`src/sync/`):** Pluggable sync engine and client interfaces (`RemoteSyncClient`, `SessionTransport`) for connecting any compatible backend or self-hosted Postgres/REST service via `.env.local` (see `.env.example`).
+- **Modular Sync Layer (`src/sync/`):** Pluggable sync engine and client interfaces (`RemoteSyncClient`, `SessionTransport`) for connecting Supabase Postgres/Auth/RLS via `.env.local` (see `.env.example`).
+
+## Authorized Access (Supabase Auth)
+
+This app gates all screens behind mandatory login with **no public sign-up UI**. To prevent unauthorized account creation directly against the Supabase Auth API:
+
+1. In the Supabase Dashboard go to **Authentication → Sign In / Providers → Email** and ensure Email/Password sign-in is enabled.
+2. Disable **Allow new users to sign up** under **Authentication → Sign In / Providers**.
+3. Create or invite authorized users from **Authentication → Users**.
+
+Once signed in, users can continue working offline using their cached session in local SQLite.
 
 ## Local Development & Verification
 

@@ -5,7 +5,6 @@ import {
   createDayMode,
   createHabit,
   deleteModeBlock,
-  ensureSeeded,
   listAllModeBlocks,
   listDayModes,
   listGoals,
@@ -14,6 +13,7 @@ import {
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
+import { getStoredSession } from '../../supabase/auth.ts';
 import {
   categoryLabel,
   formatWeekdaysLabel,
@@ -40,10 +40,12 @@ export const modesSources: Pick<
   | 'createHabitItem'
   | 'removeHabitItem'
 > = {
-  loadModesView: async ([locale, nowMs], _store, storage) => {
+  loadModesView: async ([locale, _nowMs], store, storage) => {
+    if (!getStoredSession(store)) {
+      return { modes: [], habits: [], goals: [] };
+    }
     try {
       return await useDb(storage, async (db) => {
-        await ensureSeeded(db, nowMs);
         const [modes, allBlocks, habits, goals] = await Promise.all([
           listDayModes(db),
           listAllModeBlocks(db),
@@ -103,7 +105,9 @@ export const modesSources: Pick<
     }
   },
 
-  createMode: async ([name, shutdownText, weekdaysCsv, nowMs], _store, storage) => {
+  createMode: async ([name, shutdownText, weekdaysCsv, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanName = name.trim();
     if (!cleanName) return { ok: false, error: 'Enter a mode name.' };
     const shutdownMinute = parseTimeText(shutdownText);
@@ -119,12 +123,15 @@ export const modesSources: Pick<
           weekdays: parseWeekdaysCsv(weekdaysCsv),
         },
         nowMs,
+        undefined,
+        session.user.id,
       ),
     );
     return { ok: true, error: '' };
   },
 
-  saveModeEdit: async ([modeId, name, shutdownText, weekdaysCsv, nowMs], _store, storage) => {
+  saveModeEdit: async ([modeId, name, shutdownText, weekdaysCsv, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const cleanName = name.trim();
     if (!cleanName) return { ok: false, error: 'Enter a mode name.' };
     const shutdownMinute = parseTimeText(shutdownText);
@@ -148,9 +155,11 @@ export const modesSources: Pick<
 
   createModeBlock: async (
     [modeId, title, rawCategory, startText, endText, goalId, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a template block title.' };
     const startMinute = parseTimeText(startText);
@@ -173,25 +182,31 @@ export const modesSources: Pick<
           goalId: goalId.trim() || null,
         },
         nowMs,
+        undefined,
+        session.user.id,
       ),
     );
     return { ok: true, error: '' };
   },
 
-  removeModeBlock: async ([modeBlockId, nowMs], _store, storage) => {
+  removeModeBlock: async ([modeBlockId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => deleteModeBlock(db, modeBlockId, nowMs));
     return { ok: true, error: '' };
   },
 
-  createHabitItem: async ([title, weeklyTargetDays, nowMs], _store, storage) => {
+  createHabitItem: async ([title, weeklyTargetDays, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a habit title.' };
     const target = Math.max(1, Math.min(7, Math.round(weeklyTargetDays || 5)));
-    await useDb(storage, (db) => createHabit(db, cleanTitle, target, nowMs));
+    await useDb(storage, (db) => createHabit(db, cleanTitle, target, nowMs, undefined, session.user.id));
     return { ok: true, error: '' };
   },
 
-  removeHabitItem: async ([habitId, nowMs], _store, storage) => {
+  removeHabitItem: async ([habitId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => archiveHabit(db, habitId, nowMs));
     return { ok: true, error: '' };
   },

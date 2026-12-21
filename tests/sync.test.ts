@@ -12,8 +12,10 @@ import {
   session,
   signInWithPassword,
   signOut,
-  signUpWithPassword,
 } from '../src/supabase/auth.ts';
+import { ensureUserSeeded } from '../src/db/repo.ts';
+import { accountSources } from '../src/features/account/data.ts';
+import { todaySources } from '../src/features/today/data.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TABLE_SPECS, remoteRowToSqliteParams, sqliteRowToRemote, type RemoteRow, type SyncTable } from '../src/sync/codec.ts';
@@ -269,15 +271,10 @@ describe('Exact Supabase auth lifecycle', () => {
     expect(await session(store)).toBeNull();
   });
 
-  test('handles sign-up confirmation-required and clears ended refresh tokens', async () => {
+  test('clears ended refresh tokens and enforces login-only seeding without signup', async () => {
     const store = createMemoryStore();
     globalThis.fetch = (async (url: unknown) => {
       const target = String(url);
-      if (target.endsWith('/auth/v1/signup')) {
-        return new Response(JSON.stringify({ id: 'pending-user', email: 'new@kaizen.test' }), {
-          status: 200,
-        });
-      }
       if (target.endsWith('/auth/v1/token?grant_type=refresh_token')) {
         return new Response(
           JSON.stringify({ error_code: 'refresh_token_not_found', msg: 'Expired' }),
@@ -286,9 +283,6 @@ describe('Exact Supabase auth lifecycle', () => {
       }
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
-
-    const signUp = await signUpWithPassword(store, 'new@kaizen.test', 'password123', 1000);
-    expect(signUp.status).toBe('confirmation_required');
 
     // Ended refresh token forgets stored session and returns null
     store.set(
@@ -305,6 +299,50 @@ describe('Exact Supabase auth lifecycle', () => {
     expect(await session(store, 1_000_000)).toBeNull();
     expect(store.get(SESSION)).toBeNull();
     await expect(createSupabaseDb(store)).rejects.toBeInstanceOf(AuthError);
+  });
+
+  test('auth gate blocks signed-out reads/writes and ensures starter data is seeded only after login', async () => {
+    const db = createMemoryDb();
+    const store = createMemoryStore();
+    const fakeStorage = {
+      sqlite: {
+        open: async () => ({
+          execute: db.adapter.execute,
+          query: db.adapter.query,
+          transaction: db.adapter.transaction,
+          close: async () => {},
+        }),
+      },
+    } as unknown as Parameters<typeof accountSources.loadAccountView>[2];
+
+    try {
+      await migrateDb(db.adapter);
+
+      // Signed-out loadAccountView returns loaded=true, signedIn=false and leaves DB completely empty.
+      const loggedOut = await accountSources.loadAccountView(['en', 1000], store, fakeStorage);
+      expect(loggedOut.loaded).toBe(true);
+      expect(loggedOut.signedIn).toBe(false);
+      expect(Number((await db.adapter.query('SELECT COUNT(*) FROM day_modes')).rows[0][0])).toBe(0);
+      expect(Number((await db.adapter.query('SELECT COUNT(*) FROM goal_areas')).rows[0][0])).toBe(0);
+
+      // Signed-out mutations are rejected cleanly.
+      const blocked = await todaySources.toggleHabit(['h-1', '2026-12-16', true, 1000], store, fakeStorage);
+      expect(blocked.ok).toBe(false);
+
+      // First login seeds user-owned starter rows including 4 goal areas.
+      const seededFirst = await ensureUserSeeded(db.adapter, 'user-1', 1500);
+      expect(seededFirst).toBe(true);
+      expect(Number((await db.adapter.query('SELECT COUNT(*) FROM goal_areas WHERE user_id = ?', ['user-1'])).rows[0][0])).toBe(4);
+      expect(Number((await db.adapter.query('SELECT COUNT(*) FROM day_modes WHERE user_id = ?', ['user-1'])).rows[0][0])).toBe(2);
+      expect(await ensureUserSeeded(db.adapter, 'user-1', 2000)).toBe(false);
+
+      // Soft-deleting all goal_areas must NOT cause ensureUserSeeded to resurrect starter areas.
+      await db.adapter.execute('UPDATE goal_areas SET deleted_at = 2100, updated_at = 2100');
+      expect(await ensureUserSeeded(db.adapter, 'user-1', 2200)).toBe(false);
+      expect(Number((await db.adapter.query('SELECT COUNT(*) FROM goal_areas WHERE deleted_at IS NULL')).rows[0][0])).toBe(0);
+    } finally {
+      db.raw.close();
+    }
   });
 });
 

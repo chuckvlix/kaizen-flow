@@ -1,12 +1,12 @@
 import type { Sources } from '../../../app.contract.d.ts';
 import {
-  ensureSeeded,
   getKaizenReview,
   getWeeklyOverview,
   saveKaizenReview,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { addDays, getIsoWeekStart } from '../../domain/dates.ts';
+import { getStoredSession } from '../../supabase/auth.ts';
 import {
   formatGoalTargetLabel,
   formatMinutesCompact,
@@ -34,13 +34,15 @@ function emptyKaizenView(weekStartKey: string) {
 }
 
 export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'> = {
-  loadKaizenView: async ([weekDateKey, locale, nowMs], _store, storage) => {
+  loadKaizenView: async ([weekDateKey, locale, _nowMs], store, storage) => {
     const weekStartKey = getIsoWeekStart(weekDateKey || '2026-12-14');
     const weekEndKey = addDays(weekStartKey, 6);
+    if (!getStoredSession(store)) {
+      return emptyKaizenView(weekStartKey);
+    }
 
     try {
       return await useDb(storage, async (db) => {
-        await ensureSeeded(db, nowMs);
         const [summary, review] = await Promise.all([
           getWeeklyOverview(db, weekStartKey),
           getKaizenReview(db, weekStartKey),
@@ -95,14 +97,16 @@ export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'>
     }
   },
 
-  saveWeeklyReview: async ([weekStartKey, keepNote, adjustNote, nowMs], _store, storage) => {
+  saveWeeklyReview: async ([weekStartKey, keepNote, adjustNote, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanKeep = keepNote.trim();
     const cleanAdjust = adjustNote.trim();
     if (!cleanKeep && !cleanAdjust) {
       return { ok: false, error: 'Add at least one note before saving your weekly review.' };
     }
     await useDb(storage, (db) =>
-      saveKaizenReview(db, getIsoWeekStart(weekStartKey), cleanKeep, cleanAdjust, nowMs),
+      saveKaizenReview(db, getIsoWeekStart(weekStartKey), cleanKeep, cleanAdjust, nowMs, undefined, session.user.id),
     );
     return { ok: true, error: '' };
   },

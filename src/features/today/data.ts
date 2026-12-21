@@ -1,7 +1,6 @@
 import {
   addAdHocBlock,
   completeDayShutdown,
-  ensureSeeded,
   getOrCreateDaySchedule,
   getWeeklyOverview,
   listDayModes,
@@ -18,6 +17,7 @@ import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart, parseDate
 import { getNextMilestone } from '../../domain/schedule.ts';
 import { evaluateShutdownState } from '../../domain/shutdown.ts';
 import type { BlockStatus } from '../../domain/types.ts';
+import { getStoredSession } from '../../supabase/auth.ts';
 import type { Sources } from '../../../app.contract.d.ts';
 import {
   VALID_STATUSES,
@@ -73,16 +73,25 @@ export const todaySources: Pick<
   | 'toggleHabit'
   | 'finishShutdown'
 > = {
-  loadTodayView: async ([dateKey, utcOffsetMinutes, minuteTick, locale], _store, storage) => {
+  loadTodayView: async ([dateKey, utcOffsetMinutes, minuteTick, locale], store, storage) => {
     const epochMs = minuteTick * 60_000;
     const clock = localClockInfo(epochMs, utcOffsetMinutes);
     const activeDate = dateKey || clock.dateKey;
     const es = isSpanishLocale(locale);
+    const session = getStoredSession(store);
+    if (!session) {
+      return emptyTodayView(activeDate, clock.minuteOfDay);
+    }
 
     try {
       return await useDb(storage, async (db) => {
-        await ensureSeeded(db, epochMs);
-        const schedule = await getOrCreateDaySchedule(db, activeDate, epochMs);
+        const schedule = await getOrCreateDaySchedule(
+          db,
+          activeDate,
+          epochMs,
+          undefined,
+          session.user.id,
+        );
         const [modes, goals, milestones, weekly] = await Promise.all([
           listDayModes(db),
           listGoals(db),
@@ -193,9 +202,10 @@ export const todaySources: Pick<
 
   setBlockStatus: async (
     [blockId, rawStatus, actualMinutes, rawFrictionTag, frictionNote, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     if (!VALID_STATUSES.has(rawStatus)) {
       return { ok: false, error: 'Unsupported block status.' };
     }
@@ -221,9 +231,10 @@ export const todaySources: Pick<
 
   rescheduleBlock: async (
     [blockId, startText, endText, rawFrictionTag, frictionNote, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const startMinute = parseTimeText(startText);
     const endMinute = parseTimeText(endText);
     if (startMinute === null || endMinute === null) {
@@ -249,9 +260,10 @@ export const todaySources: Pick<
 
   moveBlock: async (
     [blockId, targetDateKey, rawFrictionTag, frictionNote, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const cleanTargetDate = targetDateKey.trim();
     try {
       parseDateKey(cleanTargetDate);
@@ -278,9 +290,11 @@ export const todaySources: Pick<
 
   createAdHocBlock: async (
     [dateKey, title, rawCategory, startText, endText, goalId, isOvertime, rawFrictionTag, frictionNote, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       return { ok: false, error: 'Enter a block title.' };
@@ -307,6 +321,7 @@ export const todaySources: Pick<
           isOvertime,
           frictionTag: normalizeFrictionTag(rawFrictionTag),
           frictionNote: frictionNote.trim(),
+          userId: session.user.id,
         },
         nowMs,
       ),
@@ -314,17 +329,24 @@ export const todaySources: Pick<
     return { ok: true, error: '' };
   },
 
-  changeDayMode: async ([dateKey, modeId, nowMs], _store, storage) => {
-    await useDb(storage, (db) => switchDayMode(db, dateKey, modeId, nowMs));
+  changeDayMode: async ([dateKey, modeId, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
+    await useDb(storage, (db) => switchDayMode(db, dateKey, modeId, nowMs, undefined, session.user.id));
     return { ok: true, error: '' };
   },
 
-  toggleHabit: async ([habitId, dateKey, completed, nowMs], _store, storage) => {
-    await useDb(storage, (db) => toggleHabitLog(db, habitId, dateKey, completed, nowMs));
+  toggleHabit: async ([habitId, dateKey, completed, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
+    await useDb(storage, (db) =>
+      toggleHabitLog(db, habitId, dateKey, completed, nowMs, undefined, session.user.id),
+    );
     return { ok: true, error: '' };
   },
 
-  finishShutdown: async ([dateKey, nowMs], _store, storage) => {
+  finishShutdown: async ([dateKey, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => completeDayShutdown(db, dateKey, nowMs));
     return { ok: true, error: '' };
   },

@@ -3,6 +3,8 @@
   "nav.goals": "Metas",
   "nav.kaizen": "Kaizen",
   "nav.modes": "Modos",
+  "nav.settings": "Ajustes",
+  "settings.title": "Configuración",
   "common.today": "Hoy",
   "common.thisWeek": "Esta semana",
   "common.cancel": "Cancelar",
@@ -246,11 +248,12 @@
   "account.signOut": "Cerrar sesión",
   "account.signInOrCreate": "Iniciar sesión / Crear cuenta",
   "account.signIn": "Iniciar sesión",
-  "account.createAccount": "Crear cuenta",
-  "account.action": "Acción",
-  "account.authModeAria": "Modo de acceso",
+  "account.signingIn": "Iniciando sesión…",
+  "account.loginSubtitle": "Solo acceso autorizado",
+  "account.emailLabel": "Correo electrónico",
+  "account.passwordLabel": "Contraseña",
   "account.emailAria": "Correo electrónico",
   "account.passwordPlaceholder": "Contraseña",
   "account.passwordAria": "Contraseña",
-  "account.footer": "Su agenda local en SQLite funciona siempre sin conexión. Inicie sesión para sincronizar entre Web y Mobile."
+  "account.authorizedOnlyFooter": "Las cuentas son creadas por un administrador. Una vez que inicie sesión, su agenda funciona sin conexión y se sincroniza con la nube."
 }

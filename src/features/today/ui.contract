@@ -111,16 +111,12 @@ component TodayScreen
     dayLabel: string
     dayOffset: number
     showBrand: bool
-    isDark: bool
-    isEs: bool
     loading: bool
     failedRead: bool
     onPrevDay: action
     onNextDay: action
     onResetDay: action
     onToggleHabit: action
-    onToggleTheme: action
-    onToggleLanguage: action
     onReload: action
   view
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
@@ -128,10 +124,6 @@ component TodayScreen
         if showBrand
           image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true testId="mobile-brand-mark"
         text t("today.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
-        button press=onToggleLanguage appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" aria-label=t("lang.toggleAria") testId="toggle-lang"
-          text (isEs ? "ES" : "EN") font-family="JetBrains Mono" font-size="0.75rem" font-weight=500 color="text.primary"
-        button press=onToggleTheme appearance="none" padding="8px 12px" border-radius=8 background-color="surface.subtle" aria-label=(isDark ? t("theme.switchToLight") : t("theme.switchToDark")) testId="toggle-theme"
-          text (isDark ? t("theme.dark") : t("theme.light")) font-size="0.75rem" font-weight=500 color="text.primary"
         link href=path("switchMode") testId="mode-switch"
           row align-items="center" padding="8px 12px" border-radius=8 background-color="surface.subtle"
             text view.modeName font-size="0.8125rem" font-weight=500 color="text.primary" testId="active-mode-name"

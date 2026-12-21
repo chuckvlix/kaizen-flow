@@ -4,7 +4,6 @@ import {
   archiveGoalById,
   createGoal,
   deleteGoalMilestone,
-  ensureSeeded,
   getWeeklyOverview,
   listGoalMilestones,
   listGoals,
@@ -13,6 +12,7 @@ import {
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { getIsoWeekStart } from '../../domain/dates.ts';
+import { getStoredSession } from '../../supabase/auth.ts';
 import {
   areaLabel,
   formatGoalTargetLabel,
@@ -41,15 +41,17 @@ export const goalsSources: Pick<
   | 'toggleMilestoneItem'
   | 'removeMilestoneItem'
 > = {
-  loadGoalsView: async ([dateKey, utcOffsetMinutes, locale, nowMs], _store, storage) => {
+  loadGoalsView: async ([dateKey, utcOffsetMinutes, locale, nowMs], store, storage) => {
     const epochMs = Number.isFinite(nowMs) ? nowMs : 0;
     const clock = localClockInfo(epochMs, utcOffsetMinutes);
     const activeDate = dateKey || clock.dateKey;
     const weekStartKey = getIsoWeekStart(activeDate);
+    if (!getStoredSession(store)) {
+      return emptyGoalsView(weekStartKey);
+    }
 
     try {
       return await useDb(storage, async (db) => {
-        await ensureSeeded(db, epochMs);
         const [goals, milestones, weekly] = await Promise.all([
           listGoals(db),
           listGoalMilestones(db),
@@ -104,9 +106,11 @@ export const goalsSources: Pick<
 
   saveNewGoal: async (
     [title, rawArea, rawTargetUnit, weeklyTarget, hasMilestones, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
     if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
@@ -123,6 +127,8 @@ export const goalsSources: Pick<
           hasMilestones,
         },
         nowMs,
+        undefined,
+        session.user.id,
       ),
     );
     return { ok: true, error: '' };
@@ -130,9 +136,10 @@ export const goalsSources: Pick<
 
   saveGoalEdit: async (
     [goalId, title, rawArea, rawTargetUnit, weeklyTarget, hasMilestones, archived, nowMs],
-    _store,
+    store,
     storage,
   ) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
     if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
@@ -156,7 +163,8 @@ export const goalsSources: Pick<
     return { ok: true, error: '' };
   },
 
-  archiveGoalItem: async ([goalId, nowMs], _store, storage) => {
+  archiveGoalItem: async ([goalId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     try {
       await useDb(storage, (db) => archiveGoalById(db, goalId, nowMs));
       return { ok: true, error: '' };
@@ -165,19 +173,25 @@ export const goalsSources: Pick<
     }
   },
 
-  createMilestone: async ([goalId, title, nowMs], _store, storage) => {
+  createMilestone: async ([goalId, title, nowMs], store, storage) => {
+    const session = getStoredSession(store);
+    if (!session) return { ok: false, error: 'Sign in required.' };
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a milestone title.' };
-    await useDb(storage, (db) => addGoalMilestone(db, goalId, cleanTitle, nowMs));
+    await useDb(storage, (db) =>
+      addGoalMilestone(db, goalId, cleanTitle, nowMs, undefined, session.user.id),
+    );
     return { ok: true, error: '' };
   },
 
-  toggleMilestoneItem: async ([milestoneId, completed, nowMs], _store, storage) => {
+  toggleMilestoneItem: async ([milestoneId, completed, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => toggleGoalMilestone(db, milestoneId, completed, nowMs));
     return { ok: true, error: '' };
   },
 
-  removeMilestoneItem: async ([milestoneId, nowMs], _store, storage) => {
+  removeMilestoneItem: async ([milestoneId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => deleteGoalMilestone(db, milestoneId, nowMs));
     return { ok: true, error: '' };
   },

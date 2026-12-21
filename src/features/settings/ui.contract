@@ -1,0 +1,45 @@
+use AccountSyncCard, AccountView from "../account/ui.contract"
+
+component SettingsScreen
+  props
+    route: number
+    scrollId: string
+    account: AccountView
+    schemeChoice: string
+    isEs: bool
+    syncBusy: bool
+    syncError: string
+    onPickTheme: action
+    onPickLanguage: action
+    onSyncNow: action
+    onSignOut: action
+  view
+    column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
+        text t("settings.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+      scroll id=scrollId flex=1 min-height=0
+        column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
+          row flex-wrap="wrap" align-items="flex-start" gap=16
+            column flex="1 1 300px" min-width=0 gap=16
+              column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="appearance-card"
+                text t("theme.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                text t("theme.cardDesc") font-size="0.8125rem" color="text.secondary"
+                row flex-wrap="wrap" gap=8
+                  button press=onPickTheme("light") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "light" ? "action.primary" : "surface.subtle") color=(schemeChoice == "light" ? "ink.on-action" : "text.primary") testId="scheme-light"
+                    text t("theme.light") font-size="0.875rem" font-weight=500
+                  button press=onPickTheme("dark") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "dark" ? "action.primary" : "surface.subtle") color=(schemeChoice == "dark" ? "ink.on-action" : "text.primary") testId="scheme-dark"
+                    text t("theme.dark") font-size="0.875rem" font-weight=500
+                  button press=onPickTheme("system") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "system" ? "action.primary" : "surface.subtle") color=(schemeChoice == "system" ? "ink.on-action" : "text.primary") testId="scheme-system"
+                    text t("theme.system") font-size="0.875rem" font-weight=500
+
+              column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="language-card"
+                text t("lang.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                text t("lang.cardDesc") font-size="0.8125rem" color="text.secondary"
+                row flex-wrap="wrap" gap=8
+                  button press=onPickLanguage("en") appearance="none" padding="8px 12px" border-radius=8 background-color=(not isEs ? "action.primary" : "surface.subtle") color=(not isEs ? "ink.on-action" : "text.primary") testId="lang-en"
+                    text t("lang.english") font-size="0.875rem" font-weight=500
+                  button press=onPickLanguage("es") appearance="none" padding="8px 12px" border-radius=8 background-color=(isEs ? "action.primary" : "surface.subtle") color=(isEs ? "ink.on-action" : "text.primary") testId="lang-es"
+                    text t("lang.spanish") font-size="0.875rem" font-weight=500
+
+            column flex="1 1 300px" min-width=0 gap=16
+              AccountSyncCard(account=account, busy=syncBusy, errorText=syncError, onSyncNow=onSyncNow, onSignOut=onSignOut)

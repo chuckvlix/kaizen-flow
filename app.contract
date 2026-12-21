@@ -3,7 +3,8 @@ use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet
 use GoalsScreen, GoalDetailScreen, GoalFormSheet, GoalsView from "./src/features/goals/ui.contract"
 use ModesScreen, ModeDetailScreen, AddModeSheet, ModesView from "./src/features/modes/ui.contract"
 use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
-use AccountAuthSheet, AccountView from "./src/features/account/ui.contract"
+use LoginScreen, AccountView from "./src/features/account/ui.contract"
+use SettingsScreen from "./src/features/settings/ui.contract"
 
 font "Plus Jakarta Sans"
   500 700 = "assets/fonts/PlusJakartaSans.ttf"
@@ -27,8 +28,8 @@ routes nav
   tab kaizen "/kaizen"
   tab modes "/modes"
     addMode "/modes/add"
-    accountAuth "/modes/account"
     modeDetail "/modes/:id"
+  tab settings "/settings"
 
 component KaizenFlow
   resource time = exactTime() as shape Time
@@ -47,14 +48,13 @@ component KaizenFlow
   derive dayLabel = formatDay(targetMs, shown, time.utcOffset, "day")
   derive minuteTick = floor(shown / 60000)
   derive kaizenDate = formatDate(shown + weekOffset * 7 * 86400000, time.utcOffset, "iso")
-  derive isDark = schemeChoice == "dark" or (schemeChoice == "system" and viewport.prefersColorScheme == "dark")
   derive isCompact = viewport.width > 0 and viewport.width < 840
   derive isEs = time.resolvedLocale == "es" or time.resolvedLocale.startsWith("es-")
 
-  resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick, time.resolvedLocale) as shape TodayView else empty()
-  resource goalsView = loadGoalsView(selectedDate, time.utcOffset, time.resolvedLocale) with shown as shape GoalsView else empty()
-  resource modesView = loadModesView(time.resolvedLocale) with shown as shape ModesView else empty()
-  resource kaizenView = loadKaizenView(kaizenDate, time.resolvedLocale) with shown as shape KaizenView else empty()
+  resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick, time.resolvedLocale) when accountView.signedIn as shape TodayView else empty()
+  resource goalsView = loadGoalsView(selectedDate, time.utcOffset, time.resolvedLocale) with shown when accountView.signedIn as shape GoalsView else empty()
+  resource modesView = loadModesView(time.resolvedLocale) with shown when accountView.signedIn as shape ModesView else empty()
+  resource kaizenView = loadKaizenView(kaizenDate, time.resolvedLocale) with shown when accountView.signedIn as shape KaizenView else empty()
   resource accountView = loadAccountView(time.resolvedLocale) with shown as shape AccountView else empty()
 
   // Today mutations
@@ -89,13 +89,12 @@ component KaizenFlow
 
   // Account & Sync mutations
   mutation signedIn as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedIn
-  mutation signedUp as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedUp
   mutation syncedNow as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSyncedNow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(modeCreated) or pending(signedIn) or pending(signedUp)
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(modeCreated)
   derive anyInlineBusy = pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
-  derive anySyncBusy = pending(syncedNow) or pending(signedOut)
+  derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
   task tick mount
     every(60000, stepClock)
@@ -103,17 +102,9 @@ component KaizenFlow
   action stepClock
     now = performanceNow()
 
-  action toggleTheme
-    let next = isDark ? "light" : "dark"
-    schemeChoice = next
-    setScheme(next)
-
   action pickTheme(choice: string)
     schemeChoice = choice
     setScheme(choice)
-
-  action toggleLanguage
-    setLocale(isEs ? "en" : "es")
 
   action pickLanguage(tag: string)
     setLocale(tag)
@@ -412,14 +403,8 @@ component KaizenFlow
   action submitSignIn(email: string, password: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
-    sheetError = ""
+    syncError = ""
     send signedIn = signInAccount(email, password, at)
-
-  action submitSignUp(email: string, password: string)
-    let at = floor(time.epochAtZero + performanceNow())
-    now = performanceNow()
-    sheetError = ""
-    send signedUp = signUpAccount(email, password, at)
 
   action triggerSyncNow
     let at = floor(time.epochAtZero + performanceNow())
@@ -434,10 +419,19 @@ component KaizenFlow
     send signedOut = signOutAccount(at)
 
   action afterSignedIn
-    handleSheetReply(signedIn)
-
-  action afterSignedUp
-    handleSheetReply(signedUp)
+    match signedIn
+      case some(r)
+        if r.ok
+          syncError = ""
+          sheetError = ""
+          inlineError = ""
+          dayOffset = 0
+          weekOffset = 0
+          nav = go(nav, path("today"))
+        else
+          syncError = r.error
+      case none
+        syncError = t("common.syncError")
 
   action afterSyncedNow
     match syncedNow
@@ -450,17 +444,22 @@ component KaizenFlow
     match signedOut
       case some(r)
         syncError = r.ok ? "" : r.error
+        sheetError = ""
+        inlineError = ""
+        dayOffset = 0
+        weekOffset = 0
+        nav = go(nav, path("today"))
       case none
         syncError = ""
 
   view
     main testId="root" navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" background-color="surface.canvas" color="text.primary" font-family="Inter" display="flex" flex-direction="column"
-      column flex=1 min-height=0 position="relative"
+      column flex=1 min-height=0 position="relative" display=(accountView.signedIn ? "flex" : "none") inert=(not accountView.signedIn)
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "today"
-                TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, showBrand=isCompact, isDark=isDark, isEs=isEs, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onToggleTheme=toggleTheme, onToggleLanguage=toggleLanguage, onReload=reloadToday)
+                TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, showBrand=isCompact, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onReload=reloadToday)
               else if e.name == "blockAction"
                 for b in todayView.blocks.filter(x => x.id == e.params.id) key=b.id
                   BlockActionSheet(route=e.id, block=b, tomorrowKey=todayView.tomorrowKey, busy=anySheetBusy, errorText=sheetError, onSubmitStatus=submitBlockStatus, onSubmitReschedule=submitBlockReschedule, onSubmitMove=submitBlockMove, onCancel=back)
@@ -483,16 +482,16 @@ component KaizenFlow
               else if e.name == "kaizen"
                 KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"
-                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, account=accountView, schemeChoice=schemeChoice, isEs=isEs, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, syncBusy=anySyncBusy, errorText=inlineError, syncError=syncError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onPickTheme=pickTheme, onPickLanguage=pickLanguage, onSyncNow=triggerSyncNow, onSignOut=triggerSignOut, onReload=reloadModes)
+                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
               else if e.name == "addMode"
                 AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
-              else if e.name == "accountAuth"
-                AccountAuthSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSignIn=submitSignIn, onSignUp=submitSignUp, onCancel=back)
-      nav
-        row role="tablist" testId="tabs" accent-color="action.primary"
+              else if e.name == "settings"
+                SettingsScreen(route=e.id, scrollId=`content-${e.id}`, account=accountView, schemeChoice=schemeChoice, isEs=isEs, syncBusy=anySyncBusy, syncError=syncError, onPickTheme=pickTheme, onPickLanguage=pickLanguage, onSyncNow=triggerSyncNow, onSignOut=triggerSignOut)
+      nav display=(accountView.signedIn ? "flex" : "none") inert=(not accountView.signedIn)
+        row role="tablist" testId="tabs" accent-color="action.primary" navigationSidebarHidden=(accountView.signedIn ? "false" : "true")
           button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pickTab("today") testId="tab-today" flex=1
             image "symbol:calendar"
             text t("nav.today")
@@ -505,6 +504,14 @@ component KaizenFlow
           button role="tab" aria-controls="panel-modes" aria-selected=(nav.tab == "modes") press=pickTab("modes") testId="tab-modes" flex=1
             image "symbol:adjust"
             text t("nav.modes")
+          button role="tab" aria-controls="panel-settings" aria-selected=(nav.tab == "settings") press=pickTab("settings") testId="tab-settings" flex=1
+            image "symbol:settings"
+            text t("nav.settings")
         footer order=-2 display="flex" align-items="center" gap=8 padding="16px 16px 12px 16px" border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle" testId="sidebar-brand"
           image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true
           text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+      if not accountView.loaded
+        column position="absolute" inset=0 background-color="surface.canvas" align-items="center" justify-content="center" testId="auth-loading"
+          image "symbol:icon.brand" width="2rem" height="2rem" color="text.primary" aria-hidden=true
+      else if not accountView.signedIn
+        LoginScreen(busy=anySyncBusy, errorText=syncError, onSignIn=submitSignIn)

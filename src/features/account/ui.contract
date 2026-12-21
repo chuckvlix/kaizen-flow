@@ -1,4 +1,5 @@
 shape AccountView
+  loaded: bool
   signedIn: bool
   userId: string
   email: string
@@ -23,68 +24,46 @@ component AccountSyncCard
         text (account.email != "" ? account.email : account.userId) font-size="0.875rem" font-weight=600 color="text.primary" testId="account-email-label"
       text account.statusLabel font-size="0.8125rem" color="text.secondary" testId="account-status-label"
       row flex-wrap="wrap" gap=8
-        if account.signedIn
-          button press=onSyncNow disabled=busy appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="sync-now-btn"
-            text (busy ? t("account.syncing") : t("account.syncNow")) font-size="0.875rem" font-weight=500
-          button press=onSignOut disabled=busy appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="sign-out-btn"
-            text t("account.signOut") font-size="0.875rem" font-weight=500 color="text.primary"
-        else
-          link href=path("accountAuth") testId="open-account-auth"
-            row padding="8px 16px" border-radius=8 background-color="action.primary"
-              text t("account.signInOrCreate") font-size="0.875rem" font-weight=500 color="ink.on-action"
+        button press=onSyncNow disabled=busy appearance="none" background-color=(busy ? "surface.subtle" : "action.primary") color=(busy ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="sync-now-btn"
+          text (busy ? t("account.syncing") : t("account.syncNow")) font-size="0.875rem" font-weight=500
+        button press=onSignOut disabled=busy appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="sign-out-btn"
+          text t("account.signOut") font-size="0.875rem" font-weight=500 color="text.primary"
       if errorText != ""
         text errorText font-size="0.8125rem" color="signal.red" testId="sync-error-label"
 
-component AccountAuthSheet
+component LoginScreen
   props
-    route: number
     busy: bool
     errorText: string
     onSignIn: action
-    onSignUp: action
-    onCancel: action
-  state mode = "signin"
   state email = ""
   state password = ""
   derive invalid = busy or email.trim() == "" or password == ""
-  action pickMode(v: string)
-    mode = v
   action editEmail(v: string)
     email = v
   action editPassword(v: string)
     password = v
   action submit
-    if mode == "signup"
-      onSignUp(email, password)
-    else
+    if not invalid
       onSignIn(email, password)
   view
-    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`auth-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
-      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
-        button id="back" press=onCancel aria-label=t("common.cancel") testId="auth-cancel"
-          image "symbol:close"
-        text (mode == "signup" ? t("account.createAccount") : t("account.signIn")) role="heading"
-        button press=submit appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.continue") testId="auth-submit"
-          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
-      list id=`auth-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-        section
-          row align-items="center" flex-wrap="wrap" gap=8 padding=12
-            image "symbol:icon.brand" width="1.75rem" height="1.75rem" flex-shrink=0 color="text.primary" aria-hidden=true
-            text "Kaizen Flow" font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
-        section
-          row
-            text t("account.action")
-            select value=mode change=pickMode aria-label=t("account.authModeAria") testId="auth-mode-select"
-              option t("account.signIn") value="signin"
-              option t("account.createAccount") value="signup"
-        section
-          row
-            input type="email" value=email input=editEmail placeholder="you@example.com" aria-label=t("account.emailAria") autofocus=true flex=1 min-width=0 testId="auth-email"
-          row
-            input type="password" value=password input=editPassword submit=submit placeholder=t("account.passwordPlaceholder") aria-label=t("account.passwordAria") flex=1 min-width=0 testId="auth-password"
-          footer
-            text t("account.footer")
-        if errorText != ""
-          section
-            row
-              text errorText color="signal.red" testId="auth-error"
+    scroll position="absolute" inset=0 background-color="surface.canvas" testId="login-screen"
+      column min-height="100%" padding=24 box-sizing="border-box" align-items="center" justify-content="center"
+        column width="100%" max-width="26rem" box-sizing="border-box" padding=28 gap=20 background-color="surface.card" border-radius=24 border-width=1 border-style="solid" border-color="border.subtle"
+          row align-items="center" gap=12
+            image "symbol:icon.brand" width="2rem" height="2rem" flex-shrink=0 color="text.primary" aria-hidden=true
+            column gap=2 flex=1 min-width=0
+              text "Kaizen Flow" role="heading" aria-level=1 font-family="Plus Jakarta Sans" font-weight=700 font-size="1.5rem" color="text.primary"
+              text t("account.loginSubtitle") font-size="0.875rem" color="text.secondary"
+          column gap=12
+            column gap=4
+              text t("account.emailLabel") font-size="0.8125rem" font-weight=500 color="text.secondary"
+              input type="email" value=email input=editEmail placeholder="you@example.com" aria-label=t("account.emailAria") autofocus=true width="100%" box-sizing="border-box" padding="12px 14px" border-radius=10 background-color="surface.subtle" border-width=1 border-style="solid" border-color="border.subtle" testId="auth-email"
+            column gap=4
+              text t("account.passwordLabel") font-size="0.8125rem" font-weight=500 color="text.secondary"
+              input type="password" value=password input=editPassword submit=submit placeholder=t("account.passwordPlaceholder") aria-label=t("account.passwordAria") width="100%" box-sizing="border-box" padding="12px 14px" border-radius=10 background-color="surface.subtle" border-width=1 border-style="solid" border-color="border.subtle" testId="auth-password"
+          if errorText != ""
+            text errorText font-size="0.8125rem" color="signal.red" testId="auth-error"
+          button press=submit disabled=invalid appearance="none" width="100%" box-sizing="border-box" padding="12px 16px" border-radius=10 background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") testId="auth-submit"
+            text (busy ? t("account.signingIn") : t("account.signIn")) font-size="0.9375rem" font-weight=600
+          text t("account.authorizedOnlyFooter") font-size="0.8125rem" color="text.secondary"

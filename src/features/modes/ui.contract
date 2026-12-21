@@ -1,6 +1,5 @@
 use EmptyState from "exact:content"
 use GoalOption from "../today/ui.contract"
-use AccountSyncCard, AccountView from "../account/ui.contract"
 
 shape ModeBlockItem
   id: string
@@ -43,21 +42,12 @@ component ModesScreen
     route: number
     scrollId: string
     view: ModesView
-    account: AccountView
-    schemeChoice: string
-    isEs: bool
     loading: bool
     failedRead: bool
     busy: bool
-    syncBusy: bool
     errorText: string
-    syncError: string
     onAddHabit: action
     onArchiveHabit: action
-    onPickTheme: action
-    onPickLanguage: action
-    onSyncNow: action
-    onSignOut: action
     onReload: action
   state habitTitle = ""
   state habitTargetText = "5"
@@ -86,7 +76,7 @@ component ModesScreen
                 text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
           else
             row flex-wrap="wrap" align-items="flex-start" gap=16
-              column flex="2 1 340px" min-width=0 gap=16
+              column flex="1 1 340px" min-width=0 gap=16
                 column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="modes-list-card"
                   row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                     text t("modes.dayModesTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
@@ -121,29 +111,6 @@ component ModesScreen
                       text t("modes.addHabit") font-size="0.875rem" font-weight=500
                   if errorText != ""
                     text errorText font-size="0.8125rem" color="signal.red"
-
-              column flex="1 1 280px" min-width=0 gap=16
-                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="appearance-card"
-                  text t("theme.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                  text t("theme.cardDesc") font-size="0.8125rem" color="text.secondary"
-                  row flex-wrap="wrap" gap=8
-                    button press=onPickTheme("light") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "light" ? "action.primary" : "surface.subtle") color=(schemeChoice == "light" ? "ink.on-action" : "text.primary") testId="scheme-light"
-                      text t("theme.light") font-size="0.875rem" font-weight=500
-                    button press=onPickTheme("dark") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "dark" ? "action.primary" : "surface.subtle") color=(schemeChoice == "dark" ? "ink.on-action" : "text.primary") testId="scheme-dark"
-                      text t("theme.dark") font-size="0.875rem" font-weight=500
-                    button press=onPickTheme("system") appearance="none" padding="8px 12px" border-radius=8 background-color=(schemeChoice == "system" ? "action.primary" : "surface.subtle") color=(schemeChoice == "system" ? "ink.on-action" : "text.primary") testId="scheme-system"
-                      text t("theme.system") font-size="0.875rem" font-weight=500
-
-                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="language-card"
-                  text t("lang.cardTitle") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                  text t("lang.cardDesc") font-size="0.8125rem" color="text.secondary"
-                  row flex-wrap="wrap" gap=8
-                    button press=onPickLanguage("en") appearance="none" padding="8px 12px" border-radius=8 background-color=(not isEs ? "action.primary" : "surface.subtle") color=(not isEs ? "ink.on-action" : "text.primary") testId="lang-en"
-                      text t("lang.english") font-size="0.875rem" font-weight=500
-                    button press=onPickLanguage("es") appearance="none" padding="8px 12px" border-radius=8 background-color=(isEs ? "action.primary" : "surface.subtle") color=(isEs ? "ink.on-action" : "text.primary") testId="lang-es"
-                      text t("lang.spanish") font-size="0.875rem" font-weight=500
-
-                AccountSyncCard(account=account, busy=syncBusy, errorText=syncError, onSyncNow=onSyncNow, onSignOut=onSignOut)
 
 component ModeDetailScreen
   props

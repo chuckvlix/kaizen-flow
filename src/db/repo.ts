@@ -8,7 +8,7 @@ import {
   planMoveBlockToDate,
   selectModeForDate,
 } from '../domain/schedule.ts';
-import { buildStarterSeed } from '../domain/seed.ts';
+import { buildDefaultGoalAreas, buildStarterSeed } from '../domain/seed.ts';
 import {
   DEFAULT_GOAL_AREA_KEYS,
   DEFAULT_GOAL_AREA_LABELS,
@@ -397,6 +397,198 @@ export async function ensureSeeded(
 
   await db.transaction(commands);
   return true;
+}
+
+/**
+ * Seed starter data directly owned by `userId` when an authenticated user's database is empty.
+ * Also backfills the 4 default goal areas if an existing remote user somehow has none.
+ * When `markFallbackPristine` is true, `owner_user_id` is left unset so a subsequent online sync
+ * cleanly replaces untouched fallback seeds if remote data already exists.
+ */
+export async function ensureUserSeeded(
+  db: DbAdapter,
+  userId: string,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  markFallbackPristine = false,
+): Promise<boolean> {
+  const [modesRes, areasRes] = await Promise.all([
+    db.query('SELECT COUNT(*) FROM day_modes'),
+    db.query('SELECT COUNT(*) FROM goal_areas'),
+  ]);
+  const modeCount = asNumber(modesRes.rows[0]?.[0], 0);
+  const areaCount = asNumber(areasRes.rows[0]?.[0], 0);
+
+  if (modeCount > 0 && areaCount > 0) {
+    return false;
+  }
+
+  const commands: SQLCommand[] = [];
+
+  if (modeCount === 0 && areaCount === 0) {
+    const seed = buildStarterSeed(nowMs, nextId, markFallbackPristine ? null : userId);
+    const seedOwnerId = markFallbackPristine ? null : userId;
+
+    for (const a of seed.goalAreas) {
+      commands.push({
+        sql: `INSERT INTO goal_areas
+          (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [a.id, seedOwnerId, a.name, a.sort_order, a.updated_at, a.deleted_at, a.sync_state],
+      });
+    }
+    for (const m of seed.dayModes) {
+      commands.push({
+        sql: `INSERT INTO day_modes
+          (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          m.id,
+          seedOwnerId,
+          m.name,
+          m.shutdown_minute,
+          JSON.stringify(m.weekdays),
+          Number(m.is_default),
+          m.sort_order,
+          m.updated_at,
+          m.deleted_at,
+          m.sync_state,
+        ],
+      });
+    }
+    for (const g of seed.goals) {
+      commands.push({
+        sql: `INSERT INTO goals
+          (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          g.id,
+          seedOwnerId,
+          g.title,
+          g.area_id,
+          g.area,
+          g.target_unit,
+          g.weekly_target,
+          Number(g.has_milestones),
+          Number(g.archived),
+          g.updated_at,
+          g.deleted_at,
+          g.sync_state,
+        ],
+      });
+    }
+    for (const mb of seed.modeBlocks) {
+      commands.push({
+        sql: `INSERT INTO mode_blocks
+          (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          mb.id,
+          seedOwnerId,
+          mb.mode_id,
+          mb.title,
+          mb.category,
+          mb.start_minute,
+          mb.end_minute,
+          mb.goal_id,
+          mb.sort_order,
+          mb.updated_at,
+          mb.deleted_at,
+          mb.sync_state,
+        ],
+      });
+    }
+    for (const ms of seed.goalMilestones) {
+      commands.push({
+        sql: `INSERT INTO goal_milestones
+          (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          ms.id,
+          seedOwnerId,
+          ms.goal_id,
+          ms.title,
+          ms.sort_order,
+          ms.completed_at,
+          ms.due_date,
+          ms.updated_at,
+          ms.deleted_at,
+          ms.sync_state,
+        ],
+      });
+    }
+    for (const h of seed.habits) {
+      commands.push({
+        sql: `INSERT INTO habits
+          (id, user_id, title, weekly_target_days, sort_order, archived, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          h.id,
+          seedOwnerId,
+          h.title,
+          h.weekly_target_days,
+          h.sort_order,
+          Number(h.archived),
+          h.updated_at,
+          h.deleted_at,
+          h.sync_state,
+        ],
+      });
+    }
+
+    commands.push(
+      {
+        sql: `INSERT INTO sync_meta (key, value) VALUES ('seed_created_at', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: [String(nowMs)],
+      },
+      {
+        sql: `INSERT INTO sync_meta (key, value) VALUES ('seed_row_ids', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: [
+          JSON.stringify({
+            goal_areas: seed.goalAreas.map((a) => a.id),
+            day_modes: seed.dayModes.map((m) => m.id),
+            goals: seed.goals.map((g) => g.id),
+            mode_blocks: seed.modeBlocks.map((b) => b.id),
+            goal_milestones: seed.goalMilestones.map((ms) => ms.id),
+            habits: seed.habits.map((h) => h.id),
+          }),
+        ],
+      },
+      {
+        sql: `INSERT INTO sync_meta (key, value) VALUES ('guest_pristine', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: [markFallbackPristine ? '1' : '0'],
+      },
+    );
+    if (!markFallbackPristine) {
+      commands.push({
+        sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        params: [userId],
+      });
+    }
+
+    await db.transaction(commands);
+    return true;
+  }
+
+  if (areaCount === 0) {
+    const defaultAreas = buildDefaultGoalAreas(nowMs, nextId, userId);
+    for (const a of defaultAreas) {
+      commands.push({
+        sql: `INSERT INTO goal_areas
+          (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [a.id, userId, a.name, a.sort_order, a.updated_at, a.deleted_at, a.sync_state],
+      });
+    }
+    await db.transaction(commands);
+    return true;
+  }
+
+  return false;
 }
 
 export async function listDayModes(db: DbAdapter): Promise<DayMode[]> {
