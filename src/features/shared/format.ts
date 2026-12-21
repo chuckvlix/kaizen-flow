@@ -1,4 +1,4 @@
-import { formatDateKey, parseDateKey } from '../../domain/dates.ts';
+import { formatDateKey, formatMinute, parseDateKey } from '../../domain/dates.ts';
 import type {
   BlockCategory,
   BlockStatus,
@@ -185,6 +185,18 @@ export function formatWeekdaysLabel(weekdays: number[], locale = 'en'): string {
 
 const MONTH_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+export function formatOverlapMessage(
+  conflictTitle: string,
+  startMinute: number,
+  endMinute: number,
+  locale = 'en',
+): string {
+  const range = `${formatMinute(startMinute)}–${formatMinute(endMinute)}`;
+  return isSpanishLocale(locale)
+    ? `Se solapa con «${conflictTitle}» (${range}).`
+    : `Overlaps with "${conflictTitle}" (${range}).`;
+}
 
 /** Format an optional YYYY-MM-DD due date for compact UI display (empty string if null). */
 export function formatDueDateLabel(dueDate: string | null, locale = 'en'): string {

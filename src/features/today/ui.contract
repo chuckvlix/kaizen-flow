@@ -257,10 +257,12 @@ component BlockActionSheet
   state startText = block.startText
   state endText = block.endText
   state targetDate = (block.movedToDate != "" ? block.movedToDate : tomorrowKey)
+  state moveStartText = block.startText
+  state moveEndText = block.endText
   state frictionTag = block.frictionTag
   state frictionNote = block.frictionNote
   derive parsedActual = match parseNumber(actualText) { case some(n) => round(n), case none => 0 }
-  derive invalid = busy or (actionMode == "partial" and parsedActual <= 0) or (actionMode == "reschedule" and (startText.trim() == "" or endText.trim() == "")) or (actionMode == "move" and targetDate.trim() == "")
+  derive invalid = busy or (actionMode == "partial" and parsedActual <= 0) or (actionMode == "reschedule" and (startText.trim() == "" or endText.trim() == "")) or (actionMode == "move" and (targetDate.trim() == "" or moveStartText.trim() == "" or moveEndText.trim() == ""))
   action pickMode(v: string)
     actionMode = v
   action editActual(v: string)
@@ -271,6 +273,10 @@ component BlockActionSheet
     endText = v
   action editTargetDate(v: string)
     targetDate = v
+  action editMoveStart(v: string)
+    moveStartText = v
+  action editMoveEnd(v: string)
+    moveEndText = v
   action pickFriction(v: string)
     frictionTag = v
   action editNote(v: string)
@@ -279,7 +285,7 @@ component BlockActionSheet
     if actionMode == "reschedule"
       onSubmitReschedule(block.id, startText, endText, frictionTag, frictionNote)
     else if actionMode == "move"
-      onSubmitMove(block.id, targetDate, frictionTag, frictionNote)
+      onSubmitMove(block.id, targetDate, moveStartText, moveEndText, frictionTag, frictionNote)
     else
       onSubmitStatus(block.id, actionMode, parsedActual, frictionTag, frictionNote)
   view
@@ -324,6 +330,12 @@ component BlockActionSheet
             row
               text t("block.targetDate")
               input type="date" value=targetDate input=editTargetDate aria-label=t("block.targetDate") testId="move-target-date"
+            row
+              text t("block.startLabel")
+              input value=moveStartText input=editMoveStart placeholder="14:00" aria-label=t("block.startTimeAria") text-align="end" flex=1 min-width=0 testId="move-start"
+            row
+              text t("block.endLabel")
+              input value=moveEndText input=editMoveEnd placeholder="15:00" aria-label=t("block.endTimeAria") text-align="end" flex=1 min-width=0 testId="move-end"
         if actionMode != "done" and actionMode != "planned"
           section
             row

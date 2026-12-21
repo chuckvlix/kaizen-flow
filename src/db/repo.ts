@@ -1,6 +1,7 @@
 import type { SQLCommand, SQLValue } from '../../app.contract.d.ts';
 import {
   blockDurationMinutes,
+  formatMinute,
   getIsoWeekDates,
   normalizeOptionalDateKey,
   parseDateKey,
@@ -8,6 +9,7 @@ import {
 import { computeWeeklyKaizenSummary } from '../domain/kaizen.ts';
 import {
   createDayInstance,
+  findOverlappingBlock,
   materializeDayBlocks,
   planModeSwitch,
   planMoveBlockToDate,
@@ -962,6 +964,33 @@ export async function updateBlockStatus(
   ]);
 }
 
+export class BlockOverlapError extends Error {
+  readonly conflictTitle: string;
+  readonly conflictStartMinute: number;
+  readonly conflictEndMinute: number;
+  constructor(conflictTitle: string, conflictStartMinute: number, conflictEndMinute: number) {
+    super(
+      `Overlaps with "${conflictTitle}" (${formatMinute(conflictStartMinute)}–${formatMinute(conflictEndMinute)}).`,
+    );
+    this.name = 'BlockOverlapError';
+    this.conflictTitle = conflictTitle;
+    this.conflictStartMinute = conflictStartMinute;
+    this.conflictEndMinute = conflictEndMinute;
+  }
+}
+
+async function listOccupyingDayBlocks(db: DbAdapter, dateKey: string): Promise<DayBlock[]> {
+  const res = await db.query(
+    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+            status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
+     FROM day_blocks
+     WHERE date_key = ? AND deleted_at IS NULL AND status NOT IN ('moved', 'skipped')
+     ORDER BY start_minute ASC, updated_at ASC`,
+    [dateKey],
+  );
+  return res.rows.map(mapDayBlock);
+}
+
 /** Reschedule an existing block's start and end minute within the same calendar date. */
 export async function rescheduleBlockTime(
   db: DbAdapter,
@@ -976,13 +1005,19 @@ export async function rescheduleBlockTime(
     throw new Error('End time must be after start time within the same day.');
   }
   const existing = await db.query(
-    `SELECT status FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    `SELECT status, date_key FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [blockId],
   );
   if (!existing.rows[0]) {
     throw new Error(`DayBlock not found: "${blockId}"`);
   }
   const status = asString(existing.rows[0][0]);
+  const dateKey = asString(existing.rows[0][1]);
+  const occupying = await listOccupyingDayBlocks(db, dateKey);
+  const conflict = findOverlappingBlock(occupying, startMinute, endMinute, blockId);
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
   const commands: SQLCommand[] = [
     status === 'done'
       ? {
@@ -1024,6 +1059,7 @@ export async function moveBlockToDate(
   nowMs: number,
   nextId: IdGenerator = defaultIdGenerator,
   targetStartMinute?: number,
+  targetEndMinute?: number,
 ): Promise<DayBlock> {
   // Validates strict calendar existence (rejects e.g. 2026-02-30).
   parseDateKey(targetDateKey);
@@ -1076,7 +1112,26 @@ export async function moveBlockToDate(
     nowMs,
     nextId,
     targetStartMinute,
+    targetEndMinute,
   );
+  if (
+    createdTarget.start_minute < 0 ||
+    createdTarget.start_minute >= 1440 ||
+    createdTarget.end_minute <= createdTarget.start_minute ||
+    createdTarget.end_minute > 1440
+  ) {
+    throw new Error('End time must be after start time within the same day.');
+  }
+
+  const targetOccupying = await listOccupyingDayBlocks(db, targetDateKey);
+  const conflict = findOverlappingBlock(
+    targetOccupying,
+    createdTarget.start_minute,
+    createdTarget.end_minute,
+  );
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
 
   await db.transaction([
     {
@@ -1120,7 +1175,20 @@ export async function addAdHocBlock(
   nowMs: number,
   nextId: IdGenerator = defaultIdGenerator,
 ): Promise<DayBlock> {
+  if (
+    input.startMinute < 0 ||
+    input.startMinute >= 1440 ||
+    input.endMinute <= input.startMinute ||
+    input.endMinute > 1440
+  ) {
+    throw new Error('End time must be after start time within the same day.');
+  }
   await getOrCreateDaySchedule(db, input.dateKey, nowMs, nextId, input.userId ?? null);
+  const occupying = await listOccupyingDayBlocks(db, input.dateKey);
+  const conflict = findOverlappingBlock(occupying, input.startMinute, input.endMinute);
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
 
   const block: DayBlock = {
     id: nextId(),
@@ -1647,7 +1715,7 @@ export interface ModeBlockInput {
   goalId: string | null;
 }
 
-/** Add a template block to a Day Mode. */
+/** Add a template block to a Day Mode. Rejects intervals that overlap existing blocks in the same mode. */
 export async function addModeBlock(
   db: DbAdapter,
   input: ModeBlockInput,
@@ -1655,6 +1723,19 @@ export async function addModeBlock(
   nextId: IdGenerator = defaultIdGenerator,
   userId: string | null = null,
 ): Promise<ModeBlock> {
+  if (
+    input.startMinute < 0 ||
+    input.startMinute >= 1440 ||
+    input.endMinute <= input.startMinute ||
+    input.endMinute > 1440
+  ) {
+    throw new Error('End time must be after start time within the same day.');
+  }
+  const existingBlocks = await listModeBlocks(db, input.modeId);
+  const conflict = findOverlappingBlock(existingBlocks, input.startMinute, input.endMinute);
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
   const maxRes = await db.query(
     `SELECT COALESCE(MAX(sort_order), -1) FROM mode_blocks WHERE mode_id = ? AND deleted_at IS NULL`,
     [input.modeId],
@@ -1753,6 +1834,37 @@ export async function createHabit(
     MARK_GUEST_DIRTY_CMD,
   ]);
   return habit;
+}
+
+/** Update an existing daily habit's title and clamped weekly target days (1..7). */
+export async function updateHabit(
+  db: DbAdapter,
+  habitId: string,
+  title: string,
+  weeklyTargetDays: number,
+  nowMs: number,
+): Promise<void> {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) {
+    throw new Error('Habit title cannot be empty.');
+  }
+  const existing = await db.query(
+    `SELECT id FROM habits WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [habitId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Habit not found: "${habitId}"`);
+  }
+  const clamped = Math.max(1, Math.min(7, Math.round(weeklyTargetDays)));
+  await db.transaction([
+    {
+      sql: `UPDATE habits
+            SET title = ?, weekly_target_days = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [cleanTitle, clamped, nowMs, habitId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Archive a daily habit while retaining historical habit logs. */

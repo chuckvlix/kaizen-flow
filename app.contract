@@ -1,7 +1,7 @@
 // Kaizen Flow: Root navigation, clock, theme/locale controls, and feature orchestration.
 use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet, TodayView, Reply, Time, Viewport from "./src/features/today/ui.contract"
 use GoalsScreen, GoalDetailScreen, GoalFormSheet, EditAreaSheet, EditMilestoneSheet, GoalsView from "./src/features/goals/ui.contract"
-use ModesScreen, ModeDetailScreen, AddModeSheet, ModesView from "./src/features/modes/ui.contract"
+use ModesScreen, ModeDetailScreen, AddModeSheet, EditHabitSheet, ModesView from "./src/features/modes/ui.contract"
 use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
 use LoginScreen, AccountView from "./src/features/account/ui.contract"
 use SettingsScreen from "./src/features/settings/ui.contract"
@@ -30,6 +30,7 @@ routes nav
   tab kaizen "/kaizen"
   tab modes "/modes"
     addMode "/modes/add"
+    editHabit "/modes/habits/:id"
     modeDetail "/modes/:id"
   tab settings "/settings"
 
@@ -88,6 +89,7 @@ component KaizenFlow
   mutation modeBlockAdded as shape Reply queue refreshes modesView, accountView then afterModeBlockAdded
   mutation modeBlockDeleted as shape Reply queue refreshes modesView, accountView then afterModeBlockDeleted
   mutation habitCreated as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitCreated
+  mutation habitEdited as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitEdited
   mutation habitArchived as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitArchived
 
   // Kaizen mutations
@@ -98,7 +100,7 @@ component KaizenFlow
   mutation syncedNow as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSyncedNow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated)
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(habitEdited)
   derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
   derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
@@ -182,19 +184,19 @@ component KaizenFlow
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send blockRescheduled = rescheduleBlock(blockId, startText, endText, frictionTag, frictionNote, at)
+    send blockRescheduled = rescheduleBlock(blockId, startText, endText, frictionTag, frictionNote, time.resolvedLocale, at)
 
-  action submitBlockMove(blockId: string, targetDate: string, frictionTag: string, frictionNote: string)
+  action submitBlockMove(blockId: string, targetDate: string, startText: string, endText: string, frictionTag: string, frictionNote: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send blockMoved = moveBlock(blockId, targetDate, frictionTag, frictionNote, at)
+    send blockMoved = moveBlock(blockId, targetDate, startText, endText, frictionTag, frictionNote, time.resolvedLocale, at)
 
   action submitBlockCreate(title: string, category: string, startText: string, endText: string, goalId: string, isOvertime: bool, frictionTag: string, frictionNote: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send blockCreated = createAdHocBlock(selectedDate, title, category, startText, endText, goalId, isOvertime, frictionTag, frictionNote, at)
+    send blockCreated = createAdHocBlock(selectedDate, title, category, startText, endText, goalId, isOvertime, frictionTag, frictionNote, time.resolvedLocale, at)
 
   action pickMode(modeId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -206,7 +208,7 @@ component KaizenFlow
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send quickMoved = moveBlock(blockId, targetDate, "unexpected_errand", "", at)
+    send quickMoved = moveBlock(blockId, targetDate, "", "", "unexpected_errand", "", time.resolvedLocale, at)
 
   action shutdownSkipBlock(blockId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -298,7 +300,7 @@ component KaizenFlow
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
-    send modeBlockAdded = createModeBlock(modeId, title, category, startText, endText, goalId, at)
+    send modeBlockAdded = createModeBlock(modeId, title, category, startText, endText, goalId, time.resolvedLocale, at)
 
   action removeTemplateBlock(modeBlockId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -311,6 +313,12 @@ component KaizenFlow
     now = performanceNow()
     inlineError = ""
     send habitCreated = createHabitItem(title, weeklyTargetDays, at)
+
+  action submitHabitEdit(habitId: string, title: string, weeklyTargetDays: number)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    sheetError = ""
+    send habitEdited = editHabitItem(habitId, title, weeklyTargetDays, at)
 
   action archiveHabit(habitId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -424,6 +432,9 @@ component KaizenFlow
   action afterHabitCreated
     handleInlineReply(habitCreated)
 
+  action afterHabitEdited
+    handleSheetReply(habitEdited)
+
   action afterHabitArchived
     handleInlineReply(habitArchived)
 
@@ -534,6 +545,9 @@ component KaizenFlow
                 ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
               else if e.name == "addMode"
                 AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
+              else if e.name == "editHabit"
+                for h in modesView.habits.filter(x => x.id == e.params.id) key=h.id
+                  EditHabitSheet(route=e.id, habit=h, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitHabitEdit, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)

@@ -1,4 +1,5 @@
 import {
+  BlockOverlapError,
   addAdHocBlock,
   completeDayShutdown,
   getOrCreateDaySchedule,
@@ -25,6 +26,7 @@ import {
   formatBlockStatusLabel,
   formatGoalTargetLabel,
   formatMinutesCompact,
+  formatOverlapMessage,
   frictionLabel,
   isSpanishLocale,
   localClockInfo,
@@ -230,45 +232,96 @@ export const todaySources: Pick<
   },
 
   rescheduleBlock: async (
-    [blockId, startText, endText, rawFrictionTag, frictionNote, nowMs],
+    [blockId, startText, endText, rawFrictionTag, frictionNote, locale, nowMs],
     store,
     storage,
   ) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
     const startMinute = parseTimeText(startText);
     const endMinute = parseTimeText(endText);
     if (startMinute === null || endMinute === null) {
-      return { ok: false, error: 'Use HH:MM format, for example 14:30.' };
+      return {
+        ok: false,
+        error: es ? 'Use formato HH:MM, por ejemplo 14:30.' : 'Use HH:MM format, for example 14:30.',
+      };
     }
     if (endMinute <= startMinute) {
-      return { ok: false, error: 'End time must be after start time.' };
+      return {
+        ok: false,
+        error: es ? 'La hora de fin debe ser posterior al inicio.' : 'End time must be after start time.',
+      };
     }
 
-    await useDb(storage, (db) =>
-      rescheduleBlockTime(
-        db,
-        blockId,
-        startMinute,
-        endMinute,
-        normalizeFrictionTag(rawFrictionTag),
-        frictionNote.trim(),
-        nowMs,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        rescheduleBlockTime(
+          db,
+          blockId,
+          startMinute,
+          endMinute,
+          normalizeFrictionTag(rawFrictionTag),
+          frictionNote.trim(),
+          nowMs,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      if (err instanceof BlockOverlapError) {
+        return {
+          ok: false,
+          error: formatOverlapMessage(
+            err.conflictTitle,
+            err.conflictStartMinute,
+            err.conflictEndMinute,
+            locale,
+          ),
+        };
+      }
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not reschedule block.' };
+    }
   },
 
   moveBlock: async (
-    [blockId, targetDateKey, rawFrictionTag, frictionNote, nowMs],
+    [blockId, targetDateKey, startText, endText, rawFrictionTag, frictionNote, locale, nowMs],
     store,
     storage,
   ) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
     const cleanTargetDate = targetDateKey.trim();
     try {
       parseDateKey(cleanTargetDate);
     } catch {
-      return { ok: false, error: 'Choose a valid calendar date (YYYY-MM-DD).' };
+      return {
+        ok: false,
+        error: es
+          ? 'Elija una fecha válida (YYYY-MM-DD).'
+          : 'Choose a valid calendar date (YYYY-MM-DD).',
+      };
+    }
+
+    let targetStartMinute: number | undefined;
+    let targetEndMinute: number | undefined;
+    const cleanStart = startText.trim();
+    const cleanEnd = endText.trim();
+    if (cleanStart !== '' || cleanEnd !== '') {
+      const parsedStart = parseTimeText(cleanStart);
+      const parsedEnd = parseTimeText(cleanEnd);
+      if (parsedStart === null || parsedEnd === null) {
+        return {
+          ok: false,
+          error: es ? 'Use formato HH:MM, por ejemplo 14:30.' : 'Use HH:MM format, for example 14:30.',
+        };
+      }
+      if (parsedEnd <= parsedStart) {
+        return {
+          ok: false,
+          error: es ? 'La hora de fin debe ser posterior al inicio.' : 'End time must be after start time.',
+        };
+      }
+      targetStartMinute = parsedStart;
+      targetEndMinute = parsedEnd;
     }
 
     try {
@@ -280,53 +333,89 @@ export const todaySources: Pick<
           normalizeFrictionTag(rawFrictionTag),
           frictionNote.trim(),
           nowMs,
+          undefined,
+          targetStartMinute,
+          targetEndMinute,
         ),
       );
       return { ok: true, error: '' };
     } catch (err) {
+      if (err instanceof BlockOverlapError) {
+        return {
+          ok: false,
+          error: formatOverlapMessage(
+            err.conflictTitle,
+            err.conflictStartMinute,
+            err.conflictEndMinute,
+            locale,
+          ),
+        };
+      }
       return { ok: false, error: err instanceof Error ? err.message : 'Could not move block.' };
     }
   },
 
   createAdHocBlock: async (
-    [dateKey, title, rawCategory, startText, endText, goalId, isOvertime, rawFrictionTag, frictionNote, nowMs],
+    [dateKey, title, rawCategory, startText, endText, goalId, isOvertime, rawFrictionTag, frictionNote, locale, nowMs],
     store,
     storage,
   ) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      return { ok: false, error: 'Enter a block title.' };
+      return { ok: false, error: es ? 'Ingrese un título para el bloque.' : 'Enter a block title.' };
     }
     const startMinute = parseTimeText(startText);
     const endMinute = parseTimeText(endText);
     if (startMinute === null || endMinute === null) {
-      return { ok: false, error: 'Use HH:MM format, for example 20:00.' };
+      return {
+        ok: false,
+        error: es ? 'Use formato HH:MM, por ejemplo 20:00.' : 'Use HH:MM format, for example 20:00.',
+      };
     }
     if (endMinute <= startMinute) {
-      return { ok: false, error: 'End time must be after start time.' };
+      return {
+        ok: false,
+        error: es ? 'La hora de fin debe ser posterior al inicio.' : 'End time must be after start time.',
+      };
     }
 
-    await useDb(storage, (db) =>
-      addAdHocBlock(
-        db,
-        {
-          dateKey,
-          title: cleanTitle,
-          category: normalizeCategory(rawCategory),
-          startMinute,
-          endMinute,
-          goalId: goalId.trim() || null,
-          isOvertime,
-          frictionTag: normalizeFrictionTag(rawFrictionTag),
-          frictionNote: frictionNote.trim(),
-          userId: session.user.id,
-        },
-        nowMs,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        addAdHocBlock(
+          db,
+          {
+            dateKey,
+            title: cleanTitle,
+            category: normalizeCategory(rawCategory),
+            startMinute,
+            endMinute,
+            goalId: goalId.trim() || null,
+            isOvertime,
+            frictionTag: normalizeFrictionTag(rawFrictionTag),
+            frictionNote: frictionNote.trim(),
+            userId: session.user.id,
+          },
+          nowMs,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      if (err instanceof BlockOverlapError) {
+        return {
+          ok: false,
+          error: formatOverlapMessage(
+            err.conflictTitle,
+            err.conflictStartMinute,
+            err.conflictEndMinute,
+            locale,
+          ),
+        };
+      }
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not create block.' };
+    }
   },
 
   changeDayMode: async ([dateKey, modeId, nowMs], store, storage) => {

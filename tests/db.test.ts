@@ -8,6 +8,7 @@ import {
   archiveGoalById,
   archiveHabit,
   AreaInUseError,
+  BlockOverlapError,
   completeDayShutdown,
   countGoalsByArea,
   createDayMode,
@@ -39,6 +40,7 @@ import {
   updateGoal,
   updateGoalArea,
   updateGoalMilestone,
+  updateHabit,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
@@ -180,6 +182,9 @@ describe('SQLite schema, seeding & repository operations', () => {
         'unexpected_errand',
         'Bank errand',
         3200,
+        undefined,
+        14 * 60,
+        15 * 60,
       );
 
       // Base DayMode template must remain completely unchanged
@@ -428,8 +433,18 @@ describe('SQLite schema, seeding & repository operations', () => {
         moveBlockToDate(adapter, exercise.id, '2026-12-16', null, '', 2100),
       ).rejects.toThrow('Target date must be different');
 
-      // First move creates one ad-hoc target copy on 2026-12-17 (in addition to Thursday's template block).
-      const movedTarget = await moveBlockToDate(adapter, exercise.id, '2026-12-17', 'unexpected_errand', 'First', 2200);
+      // First move creates one ad-hoc target copy on 2026-12-17 in a free slot (in addition to Thursday's template block).
+      const movedTarget = await moveBlockToDate(
+        adapter,
+        exercise.id,
+        '2026-12-17',
+        'unexpected_errand',
+        'First',
+        2200,
+        undefined,
+        14 * 60,
+        15 * 60,
+      );
       const countAfterFirstMove = Number(
         (await adapter.query(`SELECT COUNT(*) FROM day_blocks WHERE date_key = '2026-12-17' AND title = ? AND source_mode_block_id IS NULL`, [exercise.title])).rows[0][0],
       );
@@ -754,6 +769,100 @@ describe('SQLite schema, seeding & repository operations', () => {
       const cleared = milestones.find((m) => m.id === mWithDate.id)!;
       expect(cleared.title).toBe('Ship beta v1');
       expect(cleared.due_date).toBeNull();
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('rejects overlapping blocks in Day Modes and Today while allowing adjacent and skipped/moved slots', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const modes = await listDayModes(adapter);
+      const workday = modes.find((m) => m.name === 'Workday')!;
+
+      // Workday has 08:30–10:30 Morning Deep Work.
+      await expect(
+        addModeBlock(
+          adapter,
+          { modeId: workday.id, title: 'Overlap', category: 'study', startMinute: 10 * 60, endMinute: 11 * 60, goalId: null },
+          1100,
+        ),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      // Adjacent 10:30–11:30 succeeds.
+      const adj = await addModeBlock(
+        adapter,
+        { modeId: workday.id, title: 'Adjacent', category: 'study', startMinute: 10 * 60 + 30, endMinute: 11 * 60 + 30, goalId: null },
+        1200,
+      );
+      expect(adj.start_minute).toBe(10 * 60 + 30);
+
+      // Today ad-hoc overlap rejected; adjacent succeeds.
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1300);
+      await expect(
+        addAdHocBlock(
+          adapter,
+          { dateKey: '2026-12-16', title: 'Bad AdHoc', category: 'custom', startMinute: 9 * 60, endMinute: 9 * 60 + 30, goalId: null, isOvertime: false, frictionTag: null, frictionNote: '' },
+          1400,
+        ),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      // Reschedule colliding with Strength & Cardio (12:30–13:30) rejected.
+      const deepWork = wed.blocks.find((b) => b.title === 'Morning Deep Work')!;
+      const strength = wed.blocks.find((b) => b.title === 'Strength & Cardio')!;
+      await expect(
+        rescheduleBlockTime(adapter, deepWork.id, 12 * 60, 13 * 60, null, '', 1500),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      // Self-shift succeeds.
+      await rescheduleBlockTime(adapter, deepWork.id, 8 * 60, 10 * 60, null, '', 1600);
+
+      // Skipping Strength & Cardio frees its slot for rescheduling.
+      await updateBlockStatus(adapter, strength.id, 'skipped', null, null, '', 1700);
+      await rescheduleBlockTime(adapter, deepWork.id, 12 * 60 + 30, 13 * 60 + 30, null, '', 1800);
+
+      // Move to tomorrow at occupied slot rejected; move to free slot succeeds.
+      await expect(
+        moveBlockToDate(adapter, deepWork.id, '2026-12-17', null, '', 1900),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      const moved = await moveBlockToDate(
+        adapter,
+        deepWork.id,
+        '2026-12-17',
+        null,
+        '',
+        2000,
+        undefined,
+        14 * 60,
+        15 * 60,
+      );
+      expect(moved.start_minute).toBe(14 * 60);
+      expect(moved.end_minute).toBe(15 * 60);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('updates existing habit title and clamped weekly target days', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const habits = await listHabits(adapter);
+      const first = habits[0];
+
+      await updateHabit(adapter, first.id, 'Drink 3L water', 9, 2000);
+      const updated = (await listHabits(adapter)).find((h) => h.id === first.id)!;
+      expect(updated.title).toBe('Drink 3L water');
+      expect(updated.weekly_target_days).toBe(7);
+      expect(updated.sync_state).toBe('pending');
+
+      await updateHabit(adapter, first.id, 'Drink water', 0, 2100);
+      const clampedLow = (await listHabits(adapter)).find((h) => h.id === first.id)!;
+      expect(clampedLow.weekly_target_days).toBe(1);
     } finally {
       raw.close();
     }

@@ -98,19 +98,75 @@ component ModesScreen
                     text t("modes.habitsActive", count=view.habits.length) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                   column gap=8
                     for h in view.habits key=h.id
-                      row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle"
+                      row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`habit-row-${h.id}`
                         column flex="1 1 10rem" min-width=0 gap=4
                           text h.title font-size="0.875rem" font-weight=500 color="text.primary"
                           text (h.weeklyTargetDays == 1 ? t("modes.habitTargetOne", count=h.weeklyTargetDays) : t("modes.habitTargetMany", count=h.weeklyTargetDays)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                        link href=path("editHabit", h.id) aria-label=t("modes.editHabitAria", title=h.title) testId=`edit-habit-${h.id}`
+                          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                            image "symbol:pencil" color="text.primary"
                         button press=onArchiveHabit(h.id) disabled=busy destructive=true aria-label=t("modes.archiveHabitAria", title=h.title)
                           image "symbol:delete"
                   row flex-wrap="wrap" gap=8 align-items="center"
                     input value=habitTitle input=editHabitTitle placeholder=t("modes.newHabitPlaceholder") aria-label=t("modes.newHabitAria") flex="2 1 11rem" min-width=0 testId="new-habit-input"
-                    input value=habitTargetText input=editHabitTarget inputmode="numeric" aria-label=t("modes.habitTargetAria") width="4rem" text-align="center" testId="new-habit-target"
+                    select value=habitTargetText change=editHabitTarget aria-label=t("modes.habitTargetAria") testId="new-habit-target"
+                      option t("modes.daysPerWeek1") value="1"
+                      option t("modes.daysPerWeek2") value="2"
+                      option t("modes.daysPerWeek3") value="3"
+                      option t("modes.daysPerWeek4") value="4"
+                      option t("modes.daysPerWeek5") value="5"
+                      option t("modes.daysPerWeek6") value="6"
+                      option t("modes.daysPerWeek7") value="7"
                     button press=submitHabit disabled=(busy or habitTitle.trim() == "") appearance="none" background-color=(habitTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(habitTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-habit-btn"
                       text t("modes.addHabit") font-size="0.875rem" font-weight=500
                   if errorText != ""
-                    text errorText font-size="0.8125rem" color="signal.red"
+                    text errorText font-size="0.8125rem" color="signal.red" testId="modes-error"
+
+component EditHabitSheet
+  props
+    route: number
+    habit: HabitConfigItem
+    busy: bool
+    errorText: string
+    onSubmitSave: action
+    onCancel: action
+  state title = habit.title
+  state targetText = `${habit.weeklyTargetDays}`
+  derive parsedTarget = match parseNumber(targetText) { case some(n) => round(n), case none => 5 }
+  derive invalid = busy or title.trim() == ""
+  action editTitle(v: string)
+    title = v
+  action pickTarget(v: string)
+    targetText = v
+  action save
+    if not invalid
+      onSubmitSave(habit.id, title, parsedTarget)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`habit-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label=t("common.cancel") testId="habit-form-cancel"
+          image "symbol:close"
+        text t("modes.editHabitTitle") role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="save-habit-btn"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`habit-form-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=title input=editTitle submit=save placeholder=t("modes.newHabitPlaceholder") aria-label=t("modes.newHabitAria") autofocus=true flex=1 min-width=0 testId="edit-habit-title"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("modes.habitDaysLabel")
+            select value=targetText change=pickTarget aria-label=t("modes.habitTargetAria") testId="edit-habit-target"
+              option t("modes.daysPerWeek1") value="1"
+              option t("modes.daysPerWeek2") value="2"
+              option t("modes.daysPerWeek3") value="3"
+              option t("modes.daysPerWeek4") value="4"
+              option t("modes.daysPerWeek5") value="5"
+              option t("modes.daysPerWeek6") value="6"
+              option t("modes.daysPerWeek7") value="7"
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="habit-form-error"
 
 component ModeDetailScreen
   props

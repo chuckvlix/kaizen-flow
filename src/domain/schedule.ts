@@ -109,6 +109,33 @@ export function planModeSwitch(
   return { deletedBlockIds, createdBlocks };
 }
 
+export interface TimeIntervalBlock {
+  id: string;
+  title: string;
+  start_minute: number;
+  end_minute: number;
+}
+
+/**
+ * Find the first block whose half-open interval `[start_minute, end_minute)`
+ * overlaps `[startMinute, endMinute)`. Adjacent blocks (e.g. 09:00–10:00 and 10:00–11:00)
+ * do NOT overlap.
+ */
+export function findOverlappingBlock<T extends TimeIntervalBlock>(
+  blocks: readonly T[],
+  startMinute: number,
+  endMinute: number,
+  excludeId?: string,
+): T | null {
+  for (const block of blocks) {
+    if (excludeId && block.id === excludeId) continue;
+    if (startMinute < block.end_minute && block.start_minute < endMinute) {
+      return block;
+    }
+  }
+  return null;
+}
+
 /**
  * Plan moving a block from its current day to `targetDateKey`.
  * Marks the original block as `moved` (preserving history & optional friction tag)
@@ -122,10 +149,11 @@ export function planMoveBlockToDate(
   nowMs: number,
   nextId: IdGenerator,
   targetStartMinute?: number,
+  targetEndMinute?: number,
 ): { updatedSource: DayBlock; createdTarget: DayBlock } {
   const duration = blockDurationMinutes(sourceBlock.start_minute, sourceBlock.end_minute);
   const startMinute = targetStartMinute ?? sourceBlock.start_minute;
-  const endMinute = Math.min(1440, startMinute + duration);
+  const endMinute = targetEndMinute ?? Math.min(1440, startMinute + duration);
 
   const updatedSource: DayBlock = {
     ...sourceBlock,

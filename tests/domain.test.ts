@@ -12,6 +12,7 @@ import {
 import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
 import {
   createDayInstance,
+  findOverlappingBlock,
   getNextMilestone,
   materializeDayBlocks,
   planModeSwitch,
@@ -387,5 +388,19 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
       { tag: 'urgent_deadline', count: 2 },
       { tag: 'low_energy', count: 1 },
     ]);
+  });
+
+  test('findOverlappingBlock detects overlaps, allows adjacent intervals, and ignores excludeId', () => {
+    const blocks = [
+      { id: 'b1', title: 'Deep Work', start_minute: 9 * 60, end_minute: 10 * 60 },
+      { id: 'b2', title: 'Review', start_minute: 11 * 60, end_minute: 12 * 60 },
+    ];
+    expect(findOverlappingBlock(blocks, 8 * 60, 9 * 60)).toBeNull();
+    expect(findOverlappingBlock(blocks, 10 * 60, 11 * 60)).toBeNull();
+    expect(findOverlappingBlock(blocks, 9 * 60 + 30, 10 * 60 + 30)?.id).toBe('b1');
+    expect(findOverlappingBlock(blocks, 9 * 60 + 15, 9 * 60 + 45)?.id).toBe('b1');
+    expect(findOverlappingBlock(blocks, 9 * 60, 10 * 60)?.id).toBe('b1');
+    expect(findOverlappingBlock(blocks, 8 * 60, 13 * 60)?.id).toBe('b1');
+    expect(findOverlappingBlock(blocks, 9 * 60 + 30, 10 * 60 + 30, 'b1')).toBeNull();
   });
 });

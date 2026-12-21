@@ -1,5 +1,6 @@
 import type { Sources } from '../../../app.contract.d.ts';
 import {
+  BlockOverlapError,
   addModeBlock,
   archiveHabit,
   createDayMode,
@@ -10,13 +11,16 @@ import {
   listGoals,
   listHabits,
   updateDayMode,
+  updateHabit,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
 import {
   categoryLabel,
+  formatOverlapMessage,
   formatWeekdaysLabel,
+  isSpanishLocale,
   normalizeCategory,
   parseTimeText,
 } from '../shared/format.ts';
@@ -38,6 +42,7 @@ export const modesSources: Pick<
   | 'createModeBlock'
   | 'removeModeBlock'
   | 'createHabitItem'
+  | 'editHabitItem'
   | 'removeHabitItem'
 > = {
   loadModesView: async ([locale, _nowMs], store, storage) => {
@@ -154,39 +159,69 @@ export const modesSources: Pick<
   },
 
   createModeBlock: async (
-    [modeId, title, rawCategory, startText, endText, goalId, nowMs],
+    [modeId, title, rawCategory, startText, endText, goalId, locale, nowMs],
     store,
     storage,
   ) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
     const cleanTitle = title.trim();
-    if (!cleanTitle) return { ok: false, error: 'Enter a template block title.' };
+    if (!cleanTitle) {
+      return {
+        ok: false,
+        error: es ? 'Ingrese un título para el bloque plantilla.' : 'Enter a template block title.',
+      };
+    }
     const startMinute = parseTimeText(startText);
     const endMinute = parseTimeText(endText);
     if (startMinute === null || endMinute === null) {
-      return { ok: false, error: 'Use HH:MM format, for example 09:00.' };
+      return {
+        ok: false,
+        error: es ? 'Use formato HH:MM, por ejemplo 09:00.' : 'Use HH:MM format, for example 09:00.',
+      };
     }
     if (endMinute <= startMinute) {
-      return { ok: false, error: 'End time must be after start time.' };
+      return {
+        ok: false,
+        error: es ? 'La hora de fin debe ser posterior al inicio.' : 'End time must be after start time.',
+      };
     }
-    await useDb(storage, (db) =>
-      addModeBlock(
-        db,
-        {
-          modeId,
-          title: cleanTitle,
-          category: normalizeCategory(rawCategory),
-          startMinute,
-          endMinute,
-          goalId: goalId.trim() || null,
-        },
-        nowMs,
-        undefined,
-        session.user.id,
-      ),
-    );
-    return { ok: true, error: '' };
+    try {
+      await useDb(storage, (db) =>
+        addModeBlock(
+          db,
+          {
+            modeId,
+            title: cleanTitle,
+            category: normalizeCategory(rawCategory),
+            startMinute,
+            endMinute,
+            goalId: goalId.trim() || null,
+          },
+          nowMs,
+          undefined,
+          session.user.id,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      if (err instanceof BlockOverlapError) {
+        return {
+          ok: false,
+          error: formatOverlapMessage(
+            err.conflictTitle,
+            err.conflictStartMinute,
+            err.conflictEndMinute,
+            locale,
+          ),
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not add template block.',
+      };
+    }
   },
 
   removeModeBlock: async ([modeBlockId, nowMs], store, storage) => {
@@ -203,6 +238,19 @@ export const modesSources: Pick<
     const target = Math.max(1, Math.min(7, Math.round(weeklyTargetDays || 5)));
     await useDb(storage, (db) => createHabit(db, cleanTitle, target, nowMs, undefined, session.user.id));
     return { ok: true, error: '' };
+  },
+
+  editHabitItem: async ([habitId, title, weeklyTargetDays, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return { ok: false, error: 'Enter a habit title.' };
+    const target = Math.max(1, Math.min(7, Math.round(weeklyTargetDays || 5)));
+    try {
+      await useDb(storage, (db) => updateHabit(db, habitId, cleanTitle, target, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not update habit.' };
+    }
   },
 
   removeHabitItem: async ([habitId, nowMs], store, storage) => {
