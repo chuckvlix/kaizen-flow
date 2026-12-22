@@ -89,6 +89,7 @@ component KaizenFlow
   mutation modeEdited as shape Reply queue refreshes modesView, todayView, accountView then afterModeEdited
   mutation modeBlockAdded as shape Reply queue refreshes modesView, accountView then afterModeBlockAdded
   mutation modeBlockEdited as shape Reply queue refreshes modesView, accountView then afterModeBlockEdited
+  mutation modeBlockDragged as shape Reply queue refreshes modesView, accountView then afterModeBlockDragged
   mutation modeBlockDeleted as shape Reply queue refreshes modesView, accountView then afterModeBlockDeleted
   mutation habitCreated as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitCreated
   mutation habitEdited as shape Reply queue refreshes modesView, todayView, kaizenView, accountView then afterHabitEdited
@@ -103,7 +104,7 @@ component KaizenFlow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
   derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(modeBlockEdited) or pending(habitEdited)
-  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
+  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
   derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
   task tick mount
@@ -310,6 +311,12 @@ component KaizenFlow
     sheetError = ""
     send modeBlockEdited = editModeBlock(modeBlockId, title, category, startText, endText, goalId, time.resolvedLocale, at)
 
+  action submitTemplateBlockDrag(modeBlockId: string, title: string, category: string, startText: string, endText: string, goalId: string)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    inlineError = ""
+    send modeBlockDragged = editModeBlock(modeBlockId, title, category, startText, endText, goalId, time.resolvedLocale, at)
+
   action removeTemplateBlock(modeBlockId: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
@@ -437,6 +444,9 @@ component KaizenFlow
   action afterModeBlockEdited
     handleSheetReply(modeBlockEdited)
 
+  action afterModeBlockDragged
+    handleInlineReply(modeBlockDragged)
+
   action afterModeBlockDeleted
     handleInlineReply(modeBlockDeleted)
 
@@ -561,7 +571,7 @@ component KaizenFlow
                   EditHabitSheet(route=e.id, habit=h, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitHabitEdit, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
-                  ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
+                  ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onDragTemplateBlock=submitTemplateBlockDrag, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "editModeBlock"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   for b in m.blocks.filter(x => x.id == e.params.blockId) key=b.id

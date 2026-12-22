@@ -11,6 +11,9 @@ import {
 } from '../src/domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
 import {
+  computeNonOverlappingMove,
+  computeNonOverlappingResizeEnd,
+  computeNonOverlappingResizeStart,
   createDayInstance,
   findOverlappingBlock,
   getNextMilestone,
@@ -18,6 +21,7 @@ import {
   planModeSwitch,
   planMoveBlockToDate,
   selectModeForDate,
+  snapMinuteTo5,
 } from '../src/domain/schedule.ts';
 import { buildStarterSeed } from '../src/domain/seed.ts';
 import { evaluateShutdownState, requiresOvertimeConfirmation } from '../src/domain/shutdown.ts';
@@ -402,5 +406,68 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
     expect(findOverlappingBlock(blocks, 9 * 60, 10 * 60)?.id).toBe('b1');
     expect(findOverlappingBlock(blocks, 8 * 60, 13 * 60)?.id).toBe('b1');
     expect(findOverlappingBlock(blocks, 9 * 60 + 30, 10 * 60 + 30, 'b1')).toBeNull();
+  });
+
+  test('timeline drag and resize helpers snap to 5-min steps and prevent overlap', () => {
+    expect(snapMinuteTo5(62)).toBe(60);
+    expect(snapMinuteTo5(63)).toBe(65);
+    expect(snapMinuteTo5(-10)).toBe(0);
+    expect(snapMinuteTo5(1450)).toBe(1440);
+
+    const blocks = [
+      { id: 'a', title: 'Morning', start_minute: 8 * 60, end_minute: 9 * 60 },
+      { id: 'b', title: 'Midday', start_minute: 10 * 60, end_minute: 11 * 60 },
+      { id: 'c', title: 'Afternoon', start_minute: 13 * 60, end_minute: 14 * 60 },
+    ];
+
+    // Drag a slightly down: clamps right against b (09:00–10:00).
+    expect(computeNonOverlappingMove(blocks, 'a', 8 * 60, 9 * 60, 75)).toEqual({
+      startMinute: 9 * 60,
+      endMinute: 10 * 60,
+    });
+
+    // Drag a far past b: jumps into free slot after b (11:00–12:00).
+    expect(computeNonOverlappingMove(blocks, 'a', 8 * 60, 9 * 60, 180)).toEqual({
+      startMinute: 11 * 60,
+      endMinute: 12 * 60,
+    });
+
+    // Drag a past midnight start clamps to 0.
+    expect(computeNonOverlappingMove(blocks, 'a', 8 * 60, 9 * 60, -600)).toEqual({
+      startMinute: 0,
+      endMinute: 60,
+    });
+
+    // Drag c past end-of-day clamps to 1440.
+    expect(computeNonOverlappingMove(blocks, 'c', 13 * 60, 14 * 60, 12 * 60)).toEqual({
+      startMinute: 23 * 60,
+      endMinute: 24 * 60,
+    });
+
+    // Resize start of b upward stops at a's end (09:00); downward enforces 5-min min duration.
+    expect(computeNonOverlappingResizeStart(blocks, 'b', 10 * 60, 11 * 60, -120)).toEqual({
+      startMinute: 9 * 60,
+      endMinute: 11 * 60,
+    });
+    expect(computeNonOverlappingResizeStart(blocks, 'b', 10 * 60, 11 * 60, 90)).toEqual({
+      startMinute: 11 * 60 - 5,
+      endMinute: 11 * 60,
+    });
+
+    // Resize end of b downward stops at c's start (13:00); upward enforces 5-min min duration.
+    expect(computeNonOverlappingResizeEnd(blocks, 'b', 10 * 60, 11 * 60, 180)).toEqual({
+      startMinute: 10 * 60,
+      endMinute: 13 * 60,
+    });
+    expect(computeNonOverlappingResizeEnd(blocks, 'b', 10 * 60, 11 * 60, -90)).toEqual({
+      startMinute: 10 * 60,
+      endMinute: 10 * 60 + 5,
+    });
+
+    // Resize snaps to 5-min increments.
+    expect(computeNonOverlappingResizeEnd(blocks, 'b', 10 * 60, 11 * 60, 17)).toEqual({
+      startMinute: 10 * 60,
+      endMinute: 11 * 60 + 15,
+    });
   });
 });

@@ -189,6 +189,101 @@ export function planMoveBlockToDate(
   return { updatedSource, createdTarget };
 }
 
+/** Snap a minute-of-day value to the nearest 5-minute increment clamped to [0, 1440]. */
+export function snapMinuteTo5(minute: number): number {
+  return Math.max(0, Math.min(1440, Math.round(minute / 5) * 5));
+}
+
+/**
+ * Compute the nearest non-overlapping [startMinute, endMinute) interval when moving a block
+ * by `deltaMinutes`, snapped to 5-minute steps within [0, 1440]. Clamps cleanly against
+ * neighbors and jumps into free gaps when dragged past them.
+ */
+export function computeNonOverlappingMove(
+  blocks: readonly TimeIntervalBlock[],
+  blockId: string,
+  origStart: number,
+  origEnd: number,
+  deltaMinutes: number,
+): { startMinute: number; endMinute: number } {
+  const duration = Math.max(5, origEnd - origStart);
+  const desired = Math.max(0, Math.min(1440 - duration, snapMinuteTo5(origStart + deltaMinutes)));
+  const others = blocks.filter((b) => b.id !== blockId);
+
+  const hasOverlap = (s: number, e: number) =>
+    others.some((b) => s < b.end_minute && b.start_minute < e);
+
+  if (!hasOverlap(desired, desired + duration)) {
+    return { startMinute: desired, endMinute: desired + duration };
+  }
+
+  const candidates = [
+    0,
+    1440 - duration,
+    ...others.map((b) => b.end_minute),
+    ...others.map((b) => b.start_minute - duration),
+  ].filter((c) => c >= 0 && c + duration <= 1440 && !hasOverlap(c, c + duration));
+
+  if (candidates.length === 0) {
+    return { startMinute: origStart, endMinute: origEnd };
+  }
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i += 1) {
+    const c = candidates[i];
+    const distC = Math.abs(c - desired);
+    const distBest = Math.abs(best - desired);
+    if (distC < distBest || (distC === distBest && Math.abs(c - origStart) < Math.abs(best - origStart))) {
+      best = c;
+    }
+  }
+  return { startMinute: best, endMinute: best + duration };
+}
+
+/**
+ * Compute the new [startMinute, endMinute) when dragging a block's top (start) handle,
+ * snapped to 5-minute increments, enforcing >= 5 min duration and stopping at neighbors.
+ */
+export function computeNonOverlappingResizeStart(
+  blocks: readonly TimeIntervalBlock[],
+  blockId: string,
+  origStart: number,
+  origEnd: number,
+  deltaMinutes: number,
+): { startMinute: number; endMinute: number } {
+  let minBound = 0;
+  for (const b of blocks) {
+    if (b.id !== blockId && b.end_minute <= origStart && b.end_minute > minBound) {
+      minBound = b.end_minute;
+    }
+  }
+  const desired = snapMinuteTo5(origStart + deltaMinutes);
+  const startMinute = Math.max(minBound, Math.min(origEnd - 5, desired));
+  return { startMinute, endMinute: origEnd };
+}
+
+/**
+ * Compute the new [startMinute, endMinute) when dragging a block's bottom (end) handle,
+ * snapped to 5-minute increments, enforcing >= 5 min duration and stopping at neighbors.
+ */
+export function computeNonOverlappingResizeEnd(
+  blocks: readonly TimeIntervalBlock[],
+  blockId: string,
+  origStart: number,
+  origEnd: number,
+  deltaMinutes: number,
+): { startMinute: number; endMinute: number } {
+  let maxBound = 1440;
+  for (const b of blocks) {
+    if (b.id !== blockId && b.start_minute >= origEnd && b.start_minute < maxBound) {
+      maxBound = b.start_minute;
+    }
+  }
+  const desired = snapMinuteTo5(origEnd + deltaMinutes);
+  const endMinute = Math.min(maxBound, Math.max(origStart + 5, desired));
+  return { startMinute: origStart, endMinute };
+}
+
 /** Return the next incomplete milestone for a goal, ordered by `sort_order`. */
 export function getNextMilestone(
   milestones: GoalMilestone[],

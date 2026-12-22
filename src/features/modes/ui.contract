@@ -1,5 +1,5 @@
 use EmptyState from "exact:content"
-use GoalOption from "../today/ui.contract"
+use GoalOption, blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth from "../today/ui.contract"
 use TimeSelect from "../shared/time.contract"
 
 shape ModeBlockItem
@@ -42,6 +42,24 @@ shape ModesView
   goals: GoalOption[]
 
 fn joinWeekdays(sun: bool, mon: bool, tue: bool, wed: bool, thu: bool, fri: bool, sat: bool): string = [(sun ? "0" : ""), (mon ? "1" : ""), (tue ? "2" : ""), (wed ? "3" : ""), (thu ? "4" : ""), (fri ? "5" : ""), (sat ? "6" : "")].filter(x => x != "").join(",")
+
+fn tlPad2(n: number): string = n < 10 ? `0${n}` : `${n}`
+
+fn tlFormatMin(m: number): string = m >= 1440 ? "24:00" : `${tlPad2(floor(max(0, m) / 60))}:${tlPad2(floor(max(0, m) % 60))}`
+
+fn tlAbs(n: number): number = max(n, -n)
+
+fn tlSnap5(m: number): number = max(0, min(1440, round(m / 5) * 5))
+
+fn tlHasOverlap(others: ModeBlockItem[], s: number, e: number): bool = others.filter(x => s < x.endMinute and x.startMinute < e).length > 0
+
+fn tlMoveCandidates(others: ModeBlockItem[], duration: number, desired: number): number[] = [0, 1440 - duration, desired].concat(others.map(x => x.endMinute)).concat(others.map(x => x.startMinute - duration)).filter(c => c >= 0 and c + duration <= 1440 and not tlHasOverlap(others, c, c + duration))
+
+fn tlComputeMoveStart(others: ModeBlockItem[], origStart: number, duration: number, delta: number): number = match sortBy(sortBy(tlMoveCandidates(others, duration, max(0, min(1440 - duration, tlSnap5(origStart + delta)))), c => tlAbs(c - origStart)), c => tlAbs(c - max(0, min(1440 - duration, tlSnap5(origStart + delta))))).at(0) { case some(c) => c, case none => origStart }
+
+fn tlResizeStart(others: ModeBlockItem[], origStart: number, origEnd: number, delta: number): number = max(match sortBy(others.filter(x => x.endMinute <= origStart), x => x.endMinute, "desc").at(0) { case some(x) => x.endMinute, case none => 0 }, min(origEnd - 5, tlSnap5(origStart + delta)))
+
+fn tlResizeEnd(others: ModeBlockItem[], origStart: number, origEnd: number, delta: number): number = min(match sortBy(others.filter(x => x.startMinute >= origEnd), x => x.startMinute).at(0) { case some(x) => x.startMinute, case none => 1440 }, max(origStart + 5, tlSnap5(origEnd + delta)))
 
 component ModesScreen
   props
@@ -183,6 +201,7 @@ component ModeDetailScreen
     errorText: string
     onSaveMode: action
     onAddTemplateBlock: action
+    onDragTemplateBlock: action
     onRemoveTemplateBlock: action
     onBack: action
   state name = mode.name
@@ -201,6 +220,16 @@ component ModeDetailScreen
   state blockEnd = "10:00"
   state blockGoalId = ""
 
+  state dragBlockId = ""
+  state dragKind = ""
+  state dragPointerId = -1
+  state dragStartClientY = 0
+  state dragOrigStart = 0
+  state dragOrigEnd = 0
+  state dragCurrStart = 0
+  state dragCurrEnd = 0
+
+  derive hours = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
   derive weekdaysCsv = joinWeekdays(sun, mon, tue, wed, thu, fri, sat)
 
   action editName(v: string)
@@ -238,6 +267,81 @@ component ModeDetailScreen
     if blockTitle.trim() != ""
       onAddTemplateBlock(mode.id, blockTitle, blockCategory, blockStart, blockEnd, blockGoalId)
       blockTitle = ""
+
+  action beginMove(blockId: string, startMin: number, endMin: number, e: PointerEvent)
+    if e.isPrimary and (e.button == 0 or e.button == -1)
+      stopPropagation()
+      dragBlockId = blockId
+      dragKind = "move"
+      dragPointerId = e.pointerId
+      dragStartClientY = e.clientY
+      dragOrigStart = startMin
+      dragOrigEnd = endMin
+      dragCurrStart = startMin
+      dragCurrEnd = endMin
+
+  action beginTopResize(blockId: string, startMin: number, endMin: number, e: PointerEvent)
+    if e.isPrimary and (e.button == 0 or e.button == -1)
+      stopPropagation()
+      dragBlockId = blockId
+      dragKind = "top"
+      dragPointerId = e.pointerId
+      dragStartClientY = e.clientY
+      dragOrigStart = startMin
+      dragOrigEnd = endMin
+      dragCurrStart = startMin
+      dragCurrEnd = endMin
+
+  action beginBotResize(blockId: string, startMin: number, endMin: number, e: PointerEvent)
+    if e.isPrimary and (e.button == 0 or e.button == -1)
+      stopPropagation()
+      dragBlockId = blockId
+      dragKind = "bot"
+      dragPointerId = e.pointerId
+      dragStartClientY = e.clientY
+      dragOrigStart = startMin
+      dragOrigEnd = endMin
+      dragCurrStart = startMin
+      dragCurrEnd = endMin
+
+  action onTimelineMove(e: PointerEvent)
+    if dragBlockId != "" and e.pointerId == dragPointerId
+      let delta = e.clientY - dragStartClientY
+      let others = mode.blocks.filter(x => x.id != dragBlockId)
+      let dur = max(5, dragOrigEnd - dragOrigStart)
+      if dragKind == "move"
+        let nextStart = tlComputeMoveStart(others, dragOrigStart, dur, delta)
+        dragCurrStart = nextStart
+        dragCurrEnd = nextStart + dur
+      else if dragKind == "top"
+        dragCurrStart = tlResizeStart(others, dragOrigStart, dragOrigEnd, delta)
+        dragCurrEnd = dragOrigEnd
+      else if dragKind == "bot"
+        dragCurrStart = dragOrigStart
+        dragCurrEnd = tlResizeEnd(others, dragOrigStart, dragOrigEnd, delta)
+
+  action onTimelineUp(e: PointerEvent)
+    if dragBlockId != "" and e.pointerId == dragPointerId
+      let bid = dragBlockId
+      let origS = dragOrigStart
+      let origE = dragOrigEnd
+      let nextS = dragCurrStart
+      let nextE = dragCurrEnd
+      dragBlockId = ""
+      dragKind = ""
+      dragPointerId = -1
+      if nextS != origS or nextE != origE
+        match mode.blocks.filter(x => x.id == bid).at(0)
+          case some(b)
+            onDragTemplateBlock(b.id, b.title, b.category, tlFormatMin(nextS), tlFormatMin(nextE), b.goalId)
+          case none
+            dragKind = ""
+
+  action onTimelineCancel(e: PointerEvent)
+    if dragBlockId != "" and e.pointerId == dragPointerId
+      dragBlockId = ""
+      dragKind = ""
+      dragPointerId = -1
   view
     column navigationKey=`${route}` navigationScroll=`mode-detail-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" gap=8 padding="8px 16px"
@@ -275,6 +379,25 @@ component ModeDetailScreen
             row
               button press=saveSettings disabled=(busy or name.trim() == "") appearance="none" background-color=(name.trim() == "" ? "surface.subtle" : "action.primary") color=(name.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="mode-settings-save"
                 text t("modeDetail.saveSettings") font-size="0.875rem" font-weight=500
+
+          column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="mode-timeline-card"
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+              text t("modeDetail.timelineTitle") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
+              text t("switchMode.shutdownAt", time=mode.shutdownLabel) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="signal.red" testId="mode-timeline-shutdown-badge"
+            text t("modeDetail.timelineHint") font-size="0.75rem" color="text.secondary"
+            scroll id=`mode-timeline-scroll-${mode.id}` scrollTop=420 height="30rem" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" background-color="surface.canvas" testId="mode-timeline-scroll"
+              column position="relative" width="100%" height=1440 box-sizing="border-box" testId="mode-timeline" pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
+                for h in hours key=h
+                  row position="absolute" left=0 right=0 top=(h * 60) height=60 box-sizing="border-box" border-top-width=(h == 0 ? 0 : 1) border-top-style="solid" border-top-color="border.subtle" align-items="flex-start" padding-left=8 padding-top=2 pointer-events="none"
+                    text `${tlPad2(h)}:00` font-family="JetBrains Mono" font-size="min(0.6875rem, 11px)" line-height=1 font-variant-numeric="tabular-nums" color="text.muted"
+                row position="absolute" left=48 right=0 top=mode.shutdownMinute height=0 border-top-width=1 border-top-style="dashed" border-top-color="signal.red" pointer-events="none" testId="mode-timeline-shutdown-line"
+                for b in mode.blocks key=b.id
+                  column position="absolute" left=56 right=8 top=(dragBlockId == b.id ? dragCurrStart : b.startMinute) height=max(20, (dragBlockId == b.id ? dragCurrEnd : b.endMinute) - (dragBlockId == b.id ? dragCurrStart : b.startMinute)) box-sizing="border-box" border-radius=8 overflow="hidden" background-color=blockBg(b.category, "planned") color=blockFg(b.category, "planned") border-width=blockBorderWidth(b.category, "planned") border-style=blockBorderStyle(b.category, "planned") border-color=blockBorderColor(b.category, "planned") padding-left=10 padding-right=10 padding-top=3 padding-bottom=3 justify-content="center" touch-action="none" cursor="grab" testId=`tl-block-${b.title}` pointerdown=beginMove(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
+                    text b.title font-size="min(0.75rem, 12px)" font-weight=600 line-height=1.15 color=blockFg(b.category, "planned") overflow="hidden" white-space="nowrap" text-overflow="ellipsis" pointer-events="none"
+                    if ((dragBlockId == b.id ? dragCurrEnd : b.endMinute) - (dragBlockId == b.id ? dragCurrStart : b.startMinute)) >= 35
+                      text `${tlFormatMin(dragBlockId == b.id ? dragCurrStart : b.startMinute)} – ${tlFormatMin(dragBlockId == b.id ? dragCurrEnd : b.endMinute)}` font-family="JetBrains Mono" font-size="min(0.6875rem, 11px)" line-height=1.1 color=blockMetaFg(b.category, "planned") font-variant-numeric="tabular-nums" overflow="hidden" white-space="nowrap" pointer-events="none"
+                    row position="absolute" left=0 right=0 top=0 height=8 touch-action="none" cursor="ns-resize" aria-label=t("modeDetail.resizeStartAria", title=b.title) testId=`tl-top-${b.title}` pointerdown=beginTopResize(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
+                    row position="absolute" left=0 right=0 bottom=0 height=8 touch-action="none" cursor="ns-resize" aria-label=t("modeDetail.resizeEndAria", title=b.title) testId=`tl-bot-${b.title}` pointerdown=beginBotResize(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
 
           column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="mode-blocks-card"
             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
