@@ -1792,6 +1792,59 @@ export async function addModeBlock(
   return block;
 }
 
+/** Update an existing template block in a Day Mode. Rejects intervals that overlap other blocks in the same mode. */
+export async function updateModeBlock(
+  db: DbAdapter,
+  modeBlockId: string,
+  input: Omit<ModeBlockInput, 'modeId'>,
+  nowMs: number,
+): Promise<void> {
+  if (
+    input.startMinute < 0 ||
+    input.startMinute >= 1440 ||
+    input.endMinute <= input.startMinute ||
+    input.endMinute > 1440
+  ) {
+    throw new Error('End time must be after start time within the same day.');
+  }
+  const existing = await db.query(
+    `SELECT mode_id FROM mode_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [modeBlockId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Template block not found: "${modeBlockId}"`);
+  }
+  const modeId = asString(existing.rows[0][0]);
+  const modeBlocks = await listModeBlocks(db, modeId);
+  const conflict = findOverlappingBlock(
+    modeBlocks,
+    input.startMinute,
+    input.endMinute,
+    modeBlockId,
+  );
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE mode_blocks
+            SET title = ?, category = ?, start_minute = ?, end_minute = ?, goal_id = ?,
+                updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [
+        input.title,
+        input.category,
+        input.startMinute,
+        input.endMinute,
+        input.goalId,
+        nowMs,
+        modeBlockId,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
 /** Soft-delete a template block from a Day Mode without altering materialized day_blocks. */
 export async function deleteModeBlock(
   db: DbAdapter,

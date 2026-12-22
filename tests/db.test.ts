@@ -41,6 +41,7 @@ import {
   updateGoalArea,
   updateGoalMilestone,
   updateHabit,
+  updateModeBlock,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
@@ -903,6 +904,60 @@ describe('SQLite schema, seeding & repository operations', () => {
         1400,
       );
       expect(minsGoal.weekly_target).toBe(300);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('updateModeBlock updates fields, excludes self from overlap check, and rejects conflicts', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const modes = await listDayModes(adapter);
+      const workday = modes.find((m) => m.name === 'Workday')!;
+      const goals = await listGoals(adapter);
+      const blocks = await listModeBlocks(adapter, workday.id);
+      const first = blocks.find((b) => b.title === 'Morning Deep Work')!; // 08:30–10:30
+      const second = blocks.find((b) => b.title === 'Strength & Cardio')!; // 12:30–13:30
+
+      // Rejects overlap with another block in same mode.
+      await expect(
+        updateModeBlock(
+          adapter,
+          first.id,
+          {
+            title: 'Overlap Attempt',
+            category: 'deep_work',
+            startMinute: second.start_minute,
+            endMinute: second.end_minute,
+            goalId: null,
+          },
+          1100,
+        ),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      // Allows shifting its own interval slightly (overlapping its old slot) & changing goal/title/category.
+      await updateModeBlock(
+        adapter,
+        first.id,
+        {
+          title: 'Focused Deep Work',
+          category: 'study',
+          startMinute: 9 * 60,
+          endMinute: 11 * 60,
+          goalId: goals[1].id,
+        },
+        1200,
+      );
+
+      const updated = (await listModeBlocks(adapter, workday.id)).find((b) => b.id === first.id)!;
+      expect(updated.title).toBe('Focused Deep Work');
+      expect(updated.category).toBe('study');
+      expect(updated.start_minute).toBe(9 * 60);
+      expect(updated.end_minute).toBe(11 * 60);
+      expect(updated.goal_id).toBe(goals[1].id);
+      expect(updated.sync_state).toBe('pending');
     } finally {
       raw.close();
     }

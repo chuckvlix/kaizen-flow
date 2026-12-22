@@ -7,7 +7,12 @@ shape ModeBlockItem
   title: string
   category: string
   categoryLabel: string
+  startMinute: number
+  endMinute: number
+  startText: string
+  endText: string
   timeRange: string
+  goalId: string
   goalTitle: string
 
 shape ModeConfigItem
@@ -284,6 +289,9 @@ component ModeDetailScreen
                     column flex="1 1 10rem" min-width=0 gap=4
                       text b.title font-size="0.875rem" font-weight=600 color="text.primary"
                       text (b.goalTitle != "" ? `${b.timeRange} · ${b.categoryLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.categoryLabel}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                    link href=path("editModeBlock", mode.id, b.id) aria-label=t("modeDetail.editBlockAria", title=b.title) testId=`edit-mode-block-${b.id}`
+                      row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                        image "symbol:pencil" color="text.primary"
                     button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=b.title)
                       image "symbol:delete"
 
@@ -345,3 +353,69 @@ component AddModeSheet
           section
             row
               text errorText color="signal.red" testId="add-mode-error"
+
+component EditModeBlockSheet
+  props
+    route: number
+    block: ModeBlockItem
+    goals: GoalOption[]
+    busy: bool
+    errorText: string
+    onSubmitSave: action
+    onCancel: action
+  state title = block.title
+  state category = block.category
+  state goalId = block.goalId
+  state startText = block.startText
+  state endText = block.endText
+  derive invalid = busy or title.trim() == "" or startText.trim() == "" or endText.trim() == ""
+  action editTitle(v: string)
+    title = v
+  action pickCategory(v: string)
+    category = v
+  action pickGoal(v: string)
+    goalId = v
+  action editStart(v: string)
+    startText = v
+  action editEnd(v: string)
+    endText = v
+  action save
+    if not invalid
+      onSubmitSave(block.id, title, category, startText, endText, goalId)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`edit-tmpl-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label=t("common.cancel") testId="tmpl-form-cancel"
+          image "symbol:close"
+        text t("modeDetail.editBlockTitle") role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="save-tmpl-btn"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`edit-tmpl-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=title input=editTitle submit=save placeholder=t("modeDetail.tmplTitlePlaceholder") aria-label=t("modeDetail.tmplTitleAria") autofocus=true flex=1 min-width=0 testId="edit-tmpl-title"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("modeDetail.tmplCategoryLabel")
+            select value=category change=pickCategory aria-label=t("modeDetail.tmplCategoryAria") testId="edit-tmpl-category"
+              option t("cat.deep_work") value="deep_work"
+              option t("cat.study") value="study"
+              option t("cat.exercise") value="exercise"
+              option t("cat.rest") value="rest"
+              option t("cat.custom") value="custom"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("modeDetail.tmplGoalLabel")
+            select value=goalId change=pickGoal aria-label=t("modeDetail.tmplGoalAria") testId="edit-tmpl-goal"
+              option t("modeDetail.noLinkedGoal") value=""
+              for g in goals key=g.id
+                option g.title value=g.id
+        section
+          row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+            text t("block.startLabel")
+            TimeSelect(value=startText, allowEndOfDay=false, ariaLabel=t("modeDetail.tmplStartAria"), testIdPrefix="edit-tmpl-start", onChange=editStart)
+          row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+            text t("block.endLabel")
+            TimeSelect(value=endText, allowEndOfDay=true, ariaLabel=t("modeDetail.tmplEndAria"), testIdPrefix="edit-tmpl-end", onChange=editEnd)
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="tmpl-form-error"

@@ -12,6 +12,7 @@ import {
   listHabits,
   updateDayMode,
   updateHabit,
+  updateModeBlock,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
@@ -40,6 +41,7 @@ export const modesSources: Pick<
   | 'createMode'
   | 'saveModeEdit'
   | 'createModeBlock'
+  | 'editModeBlock'
   | 'removeModeBlock'
   | 'createHabitItem'
   | 'editHabitItem'
@@ -82,7 +84,12 @@ export const modesSources: Pick<
                 title: b.title,
                 category: b.category,
                 categoryLabel: categoryLabel(b.category, locale),
+                startMinute: b.start_minute,
+                endMinute: b.end_minute,
+                startText: formatMinute(b.start_minute),
+                endText: formatMinute(b.end_minute),
                 timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
+                goalId: b.goal_id ?? '',
                 goalTitle: b.goal_id ? (goalTitleById.get(b.goal_id) ?? '') : '',
               })),
             };
@@ -220,6 +227,69 @@ export const modesSources: Pick<
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Could not add template block.',
+      };
+    }
+  },
+
+  editModeBlock: async (
+    [modeBlockId, title, rawCategory, startText, endText, goalId, locale, nowMs],
+    store,
+    storage,
+  ) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      return {
+        ok: false,
+        error: es ? 'Ingrese un título para el bloque plantilla.' : 'Enter a template block title.',
+      };
+    }
+    const startMinute = parseTimeText(startText);
+    const endMinute = parseTimeText(endText);
+    if (startMinute === null || endMinute === null) {
+      return {
+        ok: false,
+        error: es ? 'Use formato HH:MM, por ejemplo 09:00.' : 'Use HH:MM format, for example 09:00.',
+      };
+    }
+    if (endMinute <= startMinute) {
+      return {
+        ok: false,
+        error: es ? 'La hora de fin debe ser posterior al inicio.' : 'End time must be after start time.',
+      };
+    }
+    try {
+      await useDb(storage, (db) =>
+        updateModeBlock(
+          db,
+          modeBlockId,
+          {
+            title: cleanTitle,
+            category: normalizeCategory(rawCategory),
+            startMinute,
+            endMinute,
+            goalId: goalId.trim() || null,
+          },
+          nowMs,
+        ),
+      );
+      return { ok: true, error: '' };
+    } catch (err) {
+      if (err instanceof BlockOverlapError) {
+        return {
+          ok: false,
+          error: formatOverlapMessage(
+            err.conflictTitle,
+            err.conflictStartMinute,
+            err.conflictEndMinute,
+            locale,
+          ),
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not update template block.',
       };
     }
   },
