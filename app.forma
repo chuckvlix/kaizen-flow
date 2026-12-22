@@ -28,3 +28,4 @@ theme
 
 icons
   icon.brand = icon(svg "icons/brand.svg")
+  icon.settings = icon(svg "icons/settings.svg")
