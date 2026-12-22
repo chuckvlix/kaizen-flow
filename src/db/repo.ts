@@ -1390,6 +1390,10 @@ export async function createGoal(
   userId: string | null = null,
 ): Promise<Goal> {
   const resolved = await resolveGoalAreaForWrite(db, input, nowMs, nextId, userId);
+  const normalizedTarget =
+    input.targetUnit === 'sessions'
+      ? Math.max(1, Math.min(7, Math.round(input.weeklyTarget)))
+      : Math.max(1, Math.round(input.weeklyTarget));
   const goal: Goal = {
     id: nextId(),
     user_id: userId,
@@ -1397,7 +1401,7 @@ export async function createGoal(
     area_id: resolved.areaId,
     area: resolved.areaName,
     target_unit: input.targetUnit,
-    weekly_target: Math.max(1, Math.round(input.weeklyTarget)),
+    weekly_target: normalizedTarget,
     has_milestones: input.hasMilestones,
     archived: false,
     updated_at: nowMs,
@@ -1457,7 +1461,9 @@ export async function updateGoal(
         resolved.areaId,
         resolved.areaName,
         input.targetUnit,
-        Math.max(1, Math.round(input.weeklyTarget)),
+        input.targetUnit === 'sessions'
+          ? Math.max(1, Math.min(7, Math.round(input.weeklyTarget)))
+          : Math.max(1, Math.round(input.weeklyTarget)),
         Number(input.hasMilestones),
         Number(input.archived),
         nowMs,

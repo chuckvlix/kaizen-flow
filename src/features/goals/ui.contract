@@ -290,10 +290,12 @@ component GoalFormSheet
   state title = initialTitle
   state areaId = (initialAreaId != "" ? initialAreaId : match areas.at(0) { case some(a) => a.id, case none => "" })
   state targetUnit = initialUnit
-  state targetText = `${initialTarget}`
+  state targetText = (initialUnit == "minutes" ? `${initialTarget}` : "180")
+  state sessionTargetText = (initialUnit == "sessions" ? (initialTarget < 1 ? "1" : initialTarget > 7 ? "7" : `${round(initialTarget)}`) : "3")
   state hasMilestonesStr = (initialHasMilestones ? "yes" : "no")
-  derive parsedTarget = match parseNumber(targetText) { case some(n) => round(n), case none => 0 }
-  derive invalid = busy or title.trim() == "" or areaId == "" or parsedTarget < 1
+  derive activeTargetText = (targetUnit == "sessions" ? sessionTargetText : targetText)
+  derive parsedTarget = match parseNumber(activeTargetText) { case some(n) => round(n), case none => 0 }
+  derive invalid = busy or title.trim() == "" or areaId == "" or parsedTarget < 1 or (targetUnit == "sessions" and parsedTarget > 7)
   action editTitle(v: string)
     title = v
   action pickArea(v: string)
@@ -302,6 +304,8 @@ component GoalFormSheet
     targetUnit = v
   action editTarget(v: string)
     targetText = v
+  action editSessionTarget(v: string)
+    sessionTargetText = v
   action pickMilestones(v: string)
     hasMilestonesStr = v
   action save
@@ -339,7 +343,17 @@ component GoalFormSheet
               option t("goalForm.sessions") value="sessions"
           row
             text (targetUnit == "minutes" ? t("goalForm.weeklyMinutes") : t("goalForm.weeklySessions"))
-            input value=targetText input=editTarget inputmode="numeric" aria-label=t("goalForm.targetAria") text-align="end" flex=1 min-width=0 testId="goal-target-input"
+            if targetUnit == "sessions"
+              select value=sessionTargetText change=editSessionTarget aria-label=t("goalForm.targetAria") testId="goal-sessions-select"
+                option t("goalForm.sessionsPerWeek1") value="1"
+                option t("goalForm.sessionsPerWeek2") value="2"
+                option t("goalForm.sessionsPerWeek3") value="3"
+                option t("goalForm.sessionsPerWeek4") value="4"
+                option t("goalForm.sessionsPerWeek5") value="5"
+                option t("goalForm.sessionsPerWeek6") value="6"
+                option t("goalForm.sessionsPerWeek7") value="7"
+            else
+              input value=targetText input=editTarget inputmode="numeric" aria-label=t("goalForm.targetAria") text-align="end" flex=1 min-width=0 testId="goal-target-input"
           row
             text t("goalForm.useMilestones")
             select value=hasMilestonesStr change=pickMilestones aria-label=t("goalForm.useMilestones") testId="goal-milestones-select"

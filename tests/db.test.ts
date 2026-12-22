@@ -867,4 +867,44 @@ describe('SQLite schema, seeding & repository operations', () => {
       raw.close();
     }
   });
+
+  test('clamps weekly_target to 1..7 for sessions goals while keeping minutes uncapped', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      const highSess = await createGoal(
+        adapter,
+        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 12, hasMilestones: false },
+        1100,
+      );
+      expect(highSess.weekly_target).toBe(7);
+
+      const lowSess = await createGoal(
+        adapter,
+        { title: 'Stretch', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 0, hasMilestones: false },
+        1200,
+      );
+      expect(lowSess.weekly_target).toBe(1);
+
+      await updateGoal(
+        adapter,
+        highSess.id,
+        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 9, hasMilestones: false, archived: false },
+        1300,
+      );
+      const updatedSess = (await listGoals(adapter)).find((g) => g.id === highSess.id)!;
+      expect(updatedSess.weekly_target).toBe(7);
+
+      const minsGoal = await createGoal(
+        adapter,
+        { title: 'Deep Work', area: 'work', targetUnit: 'minutes', weeklyTarget: 300, hasMilestones: false },
+        1400,
+      );
+      expect(minsGoal.weekly_target).toBe(300);
+    } finally {
+      raw.close();
+    }
+  });
 });

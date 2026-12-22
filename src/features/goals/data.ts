@@ -159,8 +159,19 @@ export const goalsSources: Pick<
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
     if (!areaId.trim()) return { ok: false, error: 'Choose a goal area.' };
-    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
-      return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
+    const targetUnit = normalizeGoalUnit(rawTargetUnit);
+    if (
+      targetUnit === 'sessions'
+        ? !Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > 7
+        : !Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET
+    ) {
+      return {
+        ok: false,
+        error:
+          targetUnit === 'sessions'
+            ? 'Choose between 1 and 7 weekly sessions.'
+            : 'Enter a weekly target between 1 and 10080.',
+      };
     }
     try {
       await useDb(storage, (db) =>
@@ -170,7 +181,7 @@ export const goalsSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             area: '',
-            targetUnit: normalizeGoalUnit(rawTargetUnit),
+            targetUnit,
             weeklyTarget: Math.round(weeklyTarget),
             hasMilestones,
           },
@@ -194,8 +205,19 @@ export const goalsSources: Pick<
     const cleanTitle = title.trim();
     if (!cleanTitle) return { ok: false, error: 'Enter a goal title.' };
     if (!areaId.trim()) return { ok: false, error: 'Choose a goal area.' };
-    if (!Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET) {
-      return { ok: false, error: 'Enter a weekly target between 1 and 10080.' };
+    const targetUnit = normalizeGoalUnit(rawTargetUnit);
+    if (
+      targetUnit === 'sessions'
+        ? !Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > 7
+        : !Number.isFinite(weeklyTarget) || weeklyTarget < 1 || weeklyTarget > MAX_WEEKLY_TARGET
+    ) {
+      return {
+        ok: false,
+        error:
+          targetUnit === 'sessions'
+            ? 'Choose between 1 and 7 weekly sessions.'
+            : 'Enter a weekly target between 1 and 10080.',
+      };
     }
     try {
       await useDb(storage, (db) =>
@@ -206,7 +228,7 @@ export const goalsSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             area: '',
-            targetUnit: normalizeGoalUnit(rawTargetUnit),
+            targetUnit,
             weeklyTarget: Math.round(weeklyTarget),
             hasMilestones,
             archived,
