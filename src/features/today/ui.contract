@@ -1,4 +1,5 @@
 use StatBar, EmptyState from "exact:content"
+use TimeSelect, snapTimeTextTo5 from "../shared/time.contract"
 
 shape Time
   epochAtZero: number
@@ -320,22 +321,22 @@ component BlockActionSheet
               text t("block.actualMinutes")
               input value=actualText input=editActual inputmode="numeric" aria-label=t("block.actualMinutes") text-align="end" flex=1 min-width=0 testId="partial-minutes"
           if actionMode == "reschedule"
-            row
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("block.startLabel")
-              input value=startText input=editStart placeholder="09:00" aria-label=t("block.startTimeAria") text-align="end" flex=1 min-width=0 testId="reschedule-start"
-            row
+              TimeSelect(value=startText, allowEndOfDay=false, ariaLabel=t("block.startTimeAria"), testIdPrefix="reschedule-start", onChange=editStart)
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("block.endLabel")
-              input value=endText input=editEnd placeholder="10:30" aria-label=t("block.endTimeAria") text-align="end" flex=1 min-width=0 testId="reschedule-end"
+              TimeSelect(value=endText, allowEndOfDay=true, ariaLabel=t("block.endTimeAria"), testIdPrefix="reschedule-end", onChange=editEnd)
           if actionMode == "move"
             row
               text t("block.targetDate")
               input type="date" value=targetDate input=editTargetDate aria-label=t("block.targetDate") testId="move-target-date"
-            row
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("block.startLabel")
-              input value=moveStartText input=editMoveStart placeholder="14:00" aria-label=t("block.startTimeAria") text-align="end" flex=1 min-width=0 testId="move-start"
-            row
+              TimeSelect(value=moveStartText, allowEndOfDay=false, ariaLabel=t("block.startTimeAria"), testIdPrefix="move-start", onChange=editMoveStart)
+            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("block.endLabel")
-              input value=moveEndText input=editMoveEnd placeholder="15:00" aria-label=t("block.endTimeAria") text-align="end" flex=1 min-width=0 testId="move-end"
+              TimeSelect(value=moveEndText, allowEndOfDay=true, ariaLabel=t("block.endTimeAria"), testIdPrefix="move-end", onChange=editMoveEnd)
         if actionMode != "done" and actionMode != "planned"
           section
             row
@@ -365,8 +366,8 @@ component AddBlockSheet
     onCancel: action
   state title = ""
   state category = "deep_work"
-  state startText = (view.isCurrentDay ? view.nowLabel : "09:00")
-  state endText = view.defaultEndLabel
+  state startText = (view.isCurrentDay ? snapTimeTextTo5(view.nowLabel, false) : "09:00")
+  state endText = snapTimeTextTo5(view.defaultEndLabel, true)
   state goalId = ""
   state frictionTag = ""
   state frictionNote = ""
@@ -425,12 +426,12 @@ component AddBlockSheet
               for g in view.goals key=g.id
                 option g.title value=g.id
         section
-          row
+          row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
             text t("block.startLabel")
-            input value=startText input=editStart placeholder="09:00" aria-label=t("block.startTimeAria") text-align="end" flex=1 min-width=0 testId="add-start"
-          row
+            TimeSelect(value=startText, allowEndOfDay=false, ariaLabel=t("block.startTimeAria"), testIdPrefix="add-start", onChange=editStart)
+          row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
             text t("block.endLabel")
-            input value=endText input=editEnd placeholder="10:00" aria-label=t("block.endTimeAria") text-align="end" flex=1 min-width=0 testId="add-end"
+            TimeSelect(value=endText, allowEndOfDay=true, ariaLabel=t("block.endTimeAria"), testIdPrefix="add-end", onChange=editEnd)
         if isPastShutdown
           section
             row

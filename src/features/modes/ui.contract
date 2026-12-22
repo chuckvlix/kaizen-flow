@@ -1,5 +1,6 @@
 use EmptyState from "exact:content"
 use GoalOption from "../today/ui.contract"
+use TimeSelect from "../shared/time.contract"
 
 shape ModeBlockItem
   id: string
@@ -242,9 +243,14 @@ component ModeDetailScreen
         column max-width="52rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle"
             text t("modeDetail.settingsTitle") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
-            row flex-wrap="wrap" gap=8 align-items="center"
-              input value=name input=editName placeholder=t("modeDetail.modeNamePlaceholder") aria-label=t("modeDetail.modeNameAria") flex="2 1 12rem" min-width=0 testId="mode-name-input"
-              input value=shutdownText input=editShutdown placeholder="19:00" aria-label=t("modeDetail.shutdownTimeAria") flex="1 1 6rem" min-width=0 text-align="center" testId="mode-shutdown-input"
+            row flex-wrap="wrap" gap=12 align-items="flex-start"
+              column flex="2 1 12rem" min-width=0 gap=4
+                text t("modeDetail.modeNameLabel") font-size="0.8125rem" font-weight=500 color="text.secondary"
+                input value=name input=editName placeholder=t("modeDetail.modeNamePlaceholder") aria-label=t("modeDetail.modeNameAria") testId="mode-name-input"
+              column flex="1 1 10rem" min-width=0 gap=4
+                text t("modeDetail.shutdownLabel") font-size="0.8125rem" font-weight=500 color="text.secondary" testId="mode-shutdown-label"
+                TimeSelect(value=shutdownText, allowEndOfDay=false, ariaLabel=t("modeDetail.shutdownTimeAria"), testIdPrefix="mode-shutdown", onChange=editShutdown)
+            text t("modeDetail.shutdownHelp") font-size="0.75rem" color="text.secondary" testId="mode-shutdown-help"
             text t("modeDetail.defaultWeekdays") font-size="0.8125rem" color="text.secondary"
             row flex-wrap="wrap" gap=8
               button press=toggleMon appearance="none" padding="8px 12px" border-radius=8 background-color=(mon ? "action.primary" : "surface.subtle") color=(mon ? "ink.on-action" : "text.primary")
@@ -295,8 +301,8 @@ component ModeDetailScreen
                   option t("modeDetail.noLinkedGoal") value=""
                   for g in goals key=g.id
                     option g.title value=g.id
-                input value=blockStart input=editBlockStart placeholder="09:00" aria-label=t("modeDetail.tmplStartAria") flex="1 1 5rem" min-width=0 text-align="center" testId="tmpl-start-input"
-                input value=blockEnd input=editBlockEnd placeholder="10:00" aria-label=t("modeDetail.tmplEndAria") flex="1 1 5rem" min-width=0 text-align="center" testId="tmpl-end-input"
+                TimeSelect(value=blockStart, allowEndOfDay=false, ariaLabel=t("modeDetail.tmplStartAria"), testIdPrefix="tmpl-start", onChange=editBlockStart)
+                TimeSelect(value=blockEnd, allowEndOfDay=true, ariaLabel=t("modeDetail.tmplEndAria"), testIdPrefix="tmpl-end", onChange=editBlockEnd)
                 button press=submitBlock disabled=(busy or blockTitle.trim() == "") appearance="none" background-color=(blockTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(blockTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="tmpl-add-btn"
                   text t("modeDetail.addBlockBtn") font-size="0.875rem" font-weight=500
               if errorText != ""
@@ -330,9 +336,11 @@ component AddModeSheet
         section
           row
             input value=name input=editName placeholder=t("addMode.namePlaceholder") aria-label=t("modeDetail.modeNameAria") autofocus=true flex=1 min-width=0 testId="new-mode-name"
-          row
+          row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
             text t("addMode.shutdownTime")
-            input value=shutdownText input=editShutdown placeholder="18:00" aria-label=t("modeDetail.shutdownTimeAria") text-align="end" flex=1 min-width=0 testId="new-mode-shutdown"
+            TimeSelect(value=shutdownText, allowEndOfDay=false, ariaLabel=t("modeDetail.shutdownTimeAria"), testIdPrefix="new-mode-shutdown", onChange=editShutdown)
+          footer
+            text t("addMode.shutdownHelp")
         if errorText != ""
           section
             row

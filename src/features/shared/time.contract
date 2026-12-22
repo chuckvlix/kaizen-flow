@@ -1,0 +1,76 @@
+// Shared dual-select time picker (24h hours + 5-minute increments) for Web and Android parity.
+
+fn pad2(n: number): string = n < 10 ? `0${n}` : `${n}`
+
+fn rawHour(raw: string): number = match raw.trim().split(":").at(0) { case some(s) => match parseNumber(s) { case some(n) => floor(n), case none => 0 }, case none => 0 }
+
+fn rawMin(raw: string): number = match raw.trim().split(":").at(1) { case some(s) => match parseNumber(s) { case some(n) => floor(n), case none => 0 }, case none => 0 }
+
+fn clampHour(h: number, allowEndOfDay: bool): number = h < 0 ? 0 : (allowEndOfDay ? (h > 24 ? 24 : h) : (h > 23 ? 23 : h))
+
+fn parseHourStr(raw: string, allowEndOfDay: bool): string = pad2(clampHour(rawHour(raw), allowEndOfDay))
+
+fn snapMin5(m: number): number = round(m / 5) * 5 < 0 ? 0 : (round(m / 5) * 5 > 55 ? 55 : round(m / 5) * 5)
+
+fn parseMin5Str(raw: string, hourStr: string): string = hourStr == "24" ? "00" : pad2(snapMin5(rawMin(raw)))
+
+fn snapTimeTextTo5(raw: string, allowEndOfDay: bool): string = `${parseHourStr(raw, allowEndOfDay)}:${parseMin5Str(raw, parseHourStr(raw, allowEndOfDay))}`
+
+component TimeSelect
+  props
+    value: string
+    allowEndOfDay: bool
+    ariaLabel: string
+    testIdPrefix: string
+    onChange: action
+  derive hourStr = parseHourStr(value, allowEndOfDay)
+  derive minStr = parseMin5Str(value, hourStr)
+  action pickHour(h: string)
+    let nextMin = (h == "24" ? "00" : minStr)
+    onChange(`${h}:${nextMin}`)
+  action pickMin(m: string)
+    let nextMin = (hourStr == "24" ? "00" : m)
+    onChange(`${hourStr}:${nextMin}`)
+  view
+    row align-items="center" gap=4 flex-shrink=0
+      select value=hourStr change=pickHour aria-label=`${ariaLabel} (${t("time.hourAria")})` testId=`${testIdPrefix}-hour`
+        option "00" value="00"
+        option "01" value="01"
+        option "02" value="02"
+        option "03" value="03"
+        option "04" value="04"
+        option "05" value="05"
+        option "06" value="06"
+        option "07" value="07"
+        option "08" value="08"
+        option "09" value="09"
+        option "10" value="10"
+        option "11" value="11"
+        option "12" value="12"
+        option "13" value="13"
+        option "14" value="14"
+        option "15" value="15"
+        option "16" value="16"
+        option "17" value="17"
+        option "18" value="18"
+        option "19" value="19"
+        option "20" value="20"
+        option "21" value="21"
+        option "22" value="22"
+        option "23" value="23"
+        if allowEndOfDay
+          option "24" value="24"
+      text ":" font-family="JetBrains Mono" font-weight=500 color="text.secondary" aria-hidden=true
+      select value=minStr change=pickMin disabled=(hourStr == "24") aria-label=`${ariaLabel} (${t("time.minuteAria")})` testId=`${testIdPrefix}-min`
+        option "00" value="00"
+        option "05" value="05"
+        option "10" value="10"
+        option "15" value="15"
+        option "20" value="20"
+        option "25" value="25"
+        option "30" value="30"
+        option "35" value="35"
+        option "40" value="40"
+        option "45" value="45"
+        option "50" value="50"
+        option "55" value="55"
