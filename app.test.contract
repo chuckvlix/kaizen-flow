@@ -111,8 +111,10 @@ test "moving a block rejects overlapping slot and succeeds with free time slot"
   clock data
   clock settle
   expect tree has "block-action-error"
-  type "move-start" "14:00"
-  type "move-end" "15:00"
+  type "move-start-hour" "14"
+  type "move-start-min" "00"
+  type "move-end-hour" "15"
+  type "move-end-min" "00"
   tap "block-save"
   clock data
   clock settle
@@ -138,8 +140,10 @@ test "past shutdown activates soft shutdown and guards overtime blocks"
   tap "add-block"
   clock settle
   type "add-title" "Client Hotfix"
-  type "add-start" "20:00"
-  type "add-end" "20:45"
+  type "add-start-hour" "20"
+  type "add-start-min" "00"
+  type "add-end-hour" "20"
+  type "add-end-min" "45"
   tap "add-save"
   clock settle
   expect tree has "confirm-overtime"
@@ -221,6 +225,19 @@ test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
   clock settle
   expect state goalsView.goals.length == 4
   expect state goalsView.goals.3 .title == "Spanish Practice"
+  tap "add-goal"
+  clock settle
+  type "goal-title-input" "Mobility Sessions"
+  type "goal-unit-select" "sessions"
+  expect tree has "goal-sessions-select"
+  type "goal-sessions-select" "5"
+  type "goal-milestones-select" "no"
+  tap "goal-form-save"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 5
+  expect state goalsView.goals.4 .targetUnit == "sessions"
+  expect state goalsView.goals.4 .weeklyTarget == 5
 
 test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits habits via 1-7 select"
   epoch "2026-12-16T14:00:00Z"
@@ -238,31 +255,64 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   tap "add-mode"
   clock settle
   type "new-mode-name" "Light Day"
-  type "new-mode-shutdown" "17:30"
+  type "new-mode-shutdown-hour" "17"
+  type "new-mode-shutdown-min" "30"
   tap "add-mode-save"
   clock data
   clock settle
   expect state modesView.modes.length == 3
   tap "mode-link-Light Day"
   clock settle
+  expect tree has "mode-shutdown-label"
+  expect tree has "mode-shutdown-help"
+  expect tree has "mode-timeline"
   type "tmpl-title-input" "Light Study"
-  type "tmpl-start-input" "09:30"
-  type "tmpl-end-input" "10:30"
+  type "tmpl-start-hour" "09"
+  type "tmpl-start-min" "30"
+  type "tmpl-end-hour" "10"
+  type "tmpl-end-min" "30"
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 1
   type "tmpl-title-input" "Overlap Block"
-  type "tmpl-start-input" "09:00"
-  type "tmpl-end-input" "10:00"
+  type "tmpl-start-hour" "09"
+  type "tmpl-start-min" "00"
+  type "tmpl-end-hour" "10"
+  type "tmpl-end-min" "00"
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 1
   type "tmpl-title-input" "Adjacent Block"
-  type "tmpl-start-input" "10:30"
-  type "tmpl-end-input" "11:30"
+  type "tmpl-start-hour" "10"
+  type "tmpl-start-min" "30"
+  type "tmpl-end-hour" "11"
+  type "tmpl-end-min" "30"
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 2
+  tap "Edit Light Study"
+  clock settle
+  type "edit-tmpl-title" "Light Study Edited"
+  type "edit-tmpl-start-hour" "09"
+  type "edit-tmpl-start-min" "15"
+  type "edit-tmpl-end-hour" "10"
+  type "edit-tmpl-end-min" "15"
+  tap "save-tmpl-btn"
+  clock data
+  clock settle
+  expect tree missing "save-tmpl-btn"
+  expect state modesView.modes.2 .blocks.0 .title == "Light Study Edited"
+  expect state modesView.modes.2 .blocks.0 .startMinute == 555
+  expect state modesView.modes.2 .blocks.0 .endMinute == 615
+  tap "tl-block-Light Study Edited" drag 0 -30 over 200
+  clock data
+  expect tree has "mode-timeline"
+  expect state modesView.modes.2 .blocks.0 .startMinute == 525
+  expect state modesView.modes.2 .blocks.0 .endMinute == 585
+  tap "tl-bot-Light Study Edited" drag 0 120 over 200
+  clock data
+  expect state modesView.modes.2 .blocks.0 .startMinute == 525
+  expect state modesView.modes.2 .blocks.0 .endMinute == 630
   tap "mode-detail-back"
   clock settle
   type "new-habit-input" "Read 10 pages"
