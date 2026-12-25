@@ -32,7 +32,7 @@ component TimeSelect
     let nextMin = (hourStr == "24" ? "00" : m)
     onChange(`${hourStr}:${nextMin}`)
   view
-    row align-items="center" gap=4 flex-shrink=0
+    row align-items="center" gap=4 flex-wrap="wrap" max-width="100%" min-width=0
       select value=hourStr change=pickHour aria-label=`${ariaLabel} (${t("time.hourAria")})` testId=`${testIdPrefix}-hour`
         option "00" value="00"
         option "01" value="01"

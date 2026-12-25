@@ -174,6 +174,8 @@ test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
   clock settle
   expect state goalsView.goals.length == 3
   expect state goalsView.areas.length == 4
+  expect tree has "goals-list-col"
+  expect tree has "manage-areas-card"
   type "new-area-input" "Hobbies"
   tap "add-area-btn"
   clock data
@@ -252,6 +254,31 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   clock data
   clock settle
   expect state modesView.modes.length == 2
+  expect state modesView.templates.length == 7
+  expect tree has "manage-templates-card"
+  type "new-template-title" "Light Study"
+  tap "add-template-btn"
+  clock data
+  expect state modesView.templates.length == 8
+  tap "Edit Light Study"
+  clock settle
+  type "edit-template-title" "Light Study Core"
+  tap "save-template-btn"
+  clock data
+  clock settle
+  expect tree missing "save-template-btn"
+  expect state modesView.templates.7 .title == "Light Study Core"
+  type "new-template-title" "Unused Activity"
+  tap "add-template-btn"
+  clock data
+  expect state modesView.templates.length == 9
+  tap "Delete Unused Activity"
+  clock data
+  expect state modesView.templates.length == 8
+  tap "Delete Morning Deep Work"
+  clock data
+  expect tree has "templates-error"
+  expect state modesView.templates.length == 8
   tap "add-mode"
   clock settle
   type "new-mode-name" "Light Day"
@@ -266,7 +293,7 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   expect tree has "mode-shutdown-label"
   expect tree has "mode-shutdown-help"
   expect tree has "mode-timeline"
-  type "tmpl-title-input" "Light Study"
+  expect tree has "add-template-block-section"
   type "tmpl-start-hour" "09"
   type "tmpl-start-min" "30"
   type "tmpl-end-hour" "10"
@@ -274,25 +301,17 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 1
-  type "tmpl-title-input" "Overlap Block"
   type "tmpl-start-hour" "09"
   type "tmpl-start-min" "00"
   type "tmpl-end-hour" "10"
   type "tmpl-end-min" "00"
   tap "tmpl-add-btn"
   clock data
+  expect tree has "mode-blocks-error"
   expect state modesView.modes.2 .blocks.length == 1
-  type "tmpl-title-input" "Adjacent Block"
-  type "tmpl-start-hour" "10"
-  type "tmpl-start-min" "30"
-  type "tmpl-end-hour" "11"
-  type "tmpl-end-min" "30"
-  tap "tmpl-add-btn"
-  clock data
-  expect state modesView.modes.2 .blocks.length == 2
-  tap "Edit Light Study"
+  tap "Edit Morning Deep Work"
   clock settle
-  type "edit-tmpl-title" "Light Study Edited"
+  expect tree missing "edit-tmpl-title"
   type "edit-tmpl-start-hour" "09"
   type "edit-tmpl-start-min" "15"
   type "edit-tmpl-end-hour" "10"
@@ -301,18 +320,28 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   clock data
   clock settle
   expect tree missing "save-tmpl-btn"
-  expect state modesView.modes.2 .blocks.0 .title == "Light Study Edited"
   expect state modesView.modes.2 .blocks.0 .startMinute == 555
   expect state modesView.modes.2 .blocks.0 .endMinute == 615
-  tap "tl-block-Light Study Edited" drag 0 -30 over 200
+  type "tmpl-start-hour" "10"
+  type "tmpl-start-min" "30"
+  type "tmpl-end-hour" "11"
+  type "tmpl-end-min" "30"
+  tap "tmpl-add-btn"
+  clock data
+  expect state modesView.modes.2 .blocks.length == 2
+  tap "mode-detail-back"
+  clock settle
+  tap "mode-link-Workday"
+  clock settle
+  tap "tl-block-Morning Deep Work" drag 0 -30 over 200
   clock data
   expect tree has "mode-timeline"
-  expect state modesView.modes.2 .blocks.0 .startMinute == 525
-  expect state modesView.modes.2 .blocks.0 .endMinute == 585
-  tap "tl-bot-Light Study Edited" drag 0 120 over 200
+  expect state modesView.modes.0 .blocks.0 .startMinute == 480
+  expect state modesView.modes.0 .blocks.0 .endMinute == 600
+  tap "tl-bot-Morning Deep Work" drag 0 100 over 200
   clock data
-  expect state modesView.modes.2 .blocks.0 .startMinute == 525
-  expect state modesView.modes.2 .blocks.0 .endMinute == 630
+  expect state modesView.modes.0 .blocks.0 .startMinute == 480
+  expect state modesView.modes.0 .blocks.0 .endMinute == 700
   tap "mode-detail-back"
   clock settle
   type "new-habit-input" "Read 10 pages"

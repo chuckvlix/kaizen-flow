@@ -88,6 +88,7 @@ begin
       select g.area_id into resolved_area_id
       from public.goals g
       where g.id = mb.goal_id
+        and g.deleted_at is null
       limit 1;
     end if;
 
@@ -127,7 +128,7 @@ begin
     from public.block_templates bt
     where bt.user_id = mb.user_id
       and bt.deleted_at is null
-      and lower(btrim(bt.title)) = lower(btrim(mb.title))
+      and lower(btrim(bt.title)) = lower(coalesce(nullif(btrim(mb.title), ''), 'Activity'))
       and bt.area_id = resolved_area_id
       and bt.is_rest = is_rest_flag
       and coalesce(bt.goal_id::text, '') = coalesce(mb.goal_id::text, '')
@@ -140,7 +141,7 @@ begin
       values (
         resolved_template_id,
         mb.user_id,
-        btrim(mb.title),
+        coalesce(nullif(btrim(mb.title), ''), 'Activity'),
         resolved_area_id,
         is_rest_flag,
         mb.goal_id,

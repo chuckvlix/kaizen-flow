@@ -15,6 +15,9 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
 - **S9 — Selector de hora/minuto y claridad en Shutdown Time:** "En el apartado Modos, cuando ingreso a uno de los modos del día, tengo 2 inpus en la primera fila: Uno que corresponde al nombre y otro que tiene formato de hora, no entiendo para qué es ese input. Si tiene un propósito debe ser claro para el usuario, de lo contrario mejor eliminarlo" + "Seguimos en los bloques de tiempo porque los inputs de hora son solo texto ¿No podemos agregar inputs para elegir horas como en algunas apps donde se desliza entre las 24 horas en un input y entre los 60 minutos en otro?." Confirmed: mantener Shutdown Time con etiqueta y explicación clara; usar doble `<select>` (`00–23`, y `24` donde aplica fin de día, + `00, 05… 55`).
 - **S10 — Editar bloques de tiempo en Modos de día:** "En el mismo apartado, no se pueden editar los bloques de tiempo. Debemos permitir que se modifique porque el usuario podría querer modificar el horario o con qué meta está enlazado."
 - **S11 — Timeline interactivo 24h con drag & resize (+5/-5 min) en Modos de día:** "De hecho, creo que sería mucho más fácil e intuitivo que los bloques se puedan arrastrar entre las horas del día y estirar o achicar para definir los horarios sin que se solapen. ¿Se puede hacer esto con canvas? no hace falta que los tiempos sean exactos, con que se pueda estirar o achicar de +5min o -5min estaría genial." Confirmed: vistas nativas Exact (NO `<canvas>`), solo en Modos de día, manteniendo lista accesible abajo.
+- **S12 — Reordenar Add Template Block arriba de Template Blocks:** "En el apartado Modes, cambiemos el orden de la sección Template Blocks  debe ir despuès de la sección Add Template Block."
+- **S13 — Catálogo global de actividades (bloques de tiempo) con Área + switch Descanso:** "Para facilitar el uso de los bloques de tiempo posríamos contar con un CRUD que permita agregar el título, área y la meta vinculada, dejando solamente las horas para editar y la posibilidad de moverlo y redimencionarlo." Confirmed: catálogo global de actividades en `Modes` (`block_templates`), usando Área del CRUD de `Goals` + switch "Es descanso" (`is_rest`) en reemplazo de la categoría fija; dentro de cada Modo de día solo se elige una actividad del catálogo y se editan/mueven/redimensionan sus horas.
+- **S14 — Vista desktop en 2 columnas para Goals:** "En el apartado Goals, en la vista desktop quizás podamos acomodar las secciones en 2 columnas verticales. Esto es solo una sugerencia, evalúa si se verá mejor y más intuitivo para el usuario." Confirmed: 2 columnas (~2/3 Metas, ~1/3 Áreas) en desktop, apilándose en 1 columna en móvil.
 
 ## Tasks
 
@@ -30,7 +33,12 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
 - [x] **T10** — `S9`: Shared dual-select `TimeSelect` (5-min steps) across Modes & Today + clear Shutdown Time label/help · Route: inline · Risk: item 3 · Commit: `ef36a8e`
 - [x] **T11** — `S10`: Edit Day Mode template blocks (`updateModeBlock`, `EditModeBlockSheet`, route & mutation) · Route: inline · Risk: item 3 · Commit: `491cb74`
 - [x] **T12** — `S11`: Interactive 24h drag & resize timeline in Day Modes with 5-min snap & non-overlap helpers · Route: inline · Risk: item 3 · Commit: `2d05c48`
-- [x] **T13** — `S7–S11`: Update `app.test.contract`, full verification, independent read-only audit of `ba83615..HEAD`, and Cloudflare Workers deploy · Route: inline + independent verifier · Risk: verification gate · Commit: (pending)
+- [x] **T13** — `S7–S11`: Update `app.test.contract`, full verification, independent read-only audit of `ba83615..HEAD`, and Cloudflare Workers deploy · Route: inline + independent verifier · Risk: verification gate · Commit: `d9fd00e`
+- [x] **T14** — `S13`: SQLite v3, Postgres migration (`block_templates`, `mode_blocks.template_id`, soft-delete triggers), seed, repo CRUD & sync · Route: inline · Risk: item 1 & item 3 · Commit: `0bc3fc8`
+- [x] **T15** — `S13`: Activity Catalog CRUD in `ModesScreen` & `EditBlockTemplateSheet` + Goals area protection update · Route: inline · Risk: item 3 · Commit: `3c83876`
+- [x] **T16** — `S12, S13`: Reorder Add Template Block above Template Blocks & make `EditModeBlockSheet` hours-only · Route: inline · Risk: item 3 · Commit: `00dc897`
+- [x] **T17** — `S14`: Arrange Goals and Areas into 2-column desktop Bento layout · Route: inline · Risk: none · Commit: `4908363`
+- [x] **T18** — `S12–S14`: Update `app.test.contract`, full verification suite, and independent read-only audit of `d9fd00e..HEAD` · Route: inline + independent verifier · Risk: verification gate · Commit: (pending)
 
 ## Log
 
@@ -67,3 +75,19 @@ Test runners: `bun test` · `bun exact.mjs verify` · `bun run build` · Engram 
   - `SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_KEY=anon-key bun exact.mjs verify web`: `verify: clean in 52.6 s; tests: 12 passed, 0 failed; check/tree --ax/reload/largest text size (53px, 26 screens): no findings; contract verify: done; 0 findings`.
   - `bun run build`: exit 0, `0 warnings`, emitted `dist/app-CKIpLYvT.js` (`173504 B`) with `.env.local` inlined.
   - Independent read-only verifier (`b75d5160`): **S7 PASS**, **S8 PASS**, **S9 PASS**, **S10 PASS**, **S11 PASS** — zero blockers. Minor non-blocking notes: Android visual spot-check for negative `viewBox` `min-y` on `settings.svg`, duplicate `tl-block-${b.title}` testIds if two blocks share a title, `inlineError` displayed below timeline in `mode-blocks-card`, drag actions don't check `busy` (DB validation still blocks overlap), and 4px center grab strip at 5-min minimum duration.
+  - Cloudflare deploy: Version ID `3bb5d668-78b2-4866-8096-6f55f25a1652` at `https://kaizen-flow.chuckvlix.workers.dev` (`/health` HTTP 200, `/` serving `app-CKIpLYvT.js`).
+- **L8 (v2.2 UX & Activity Catalog request, verbatim):**
+  "La app va quedando genial, pero se me ocurrieron algunas ideas para mejorar la experiencia del usuario:
+  - En el apartado Modes, cambiemos el orden de la sección Template Blocks  debe ir despuès de la sección Add Template Block.
+  - Para facilitar el uso de los bloques de tiempo posríamos contar con un CRUD que permita agregar el título, área y la meta vinculada, dejando solamente las horas para editar y la posibilidad de moverlo y redimencionarlo.
+  - En el apartado Goals, en la vista desktop quizás podamos acomodar las secciones en 2 columnas verticales. Esto es solo una sugerencia, evalúa si se verá mejor y más intuitivo para el usuario.
+  Revisa estas sugerencias y hazme las preguntas que consideres necesarias antes de comenzar a planificar."
+- **L9 (v2.2 confirmed decisions & authorization):** Selected global Activity Catalog in `Modes` (title + area + optional goal; inside Day Modes only pick activity and adjust/move/resize hours), Area from `Goals` CRUD + `is_rest` switch ("Es descanso") replacing fixed category, and 2-column desktop `Goals` layout. User authorized implementation: "Arranca con la implementación". Do NOT push git or deploy before user runs `supabase db push` for v3 migration.
+- **L10 (v2.2 verification & audit evidence):**
+  - Commits: T14 `0bc3fc8`, T15 `3c83876`, T16 `00dc897`, T17 `4908363`.
+  - Fixed 4 `verify web` findings found on first run: timeline hour label contrast (`text.muted` → `text.secondary`), hour label clipping (`line-height=1` → `1.25`), `TimeSelect` wrap at 53px Dynamic Type (`flex-wrap="wrap" max-width="100%" min-width=0`), and E2E drag staying inside viewport (`drag 0 100`).
+  - `bun test`: 58 pass, 0 fail (2,798 expects across 5 files).
+  - `bun exact.mjs forma check .`: 19 tokens, 0 errors.
+  - `SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_KEY=anon-key bun exact.mjs verify web`: `verify: clean in 55.0 s; tests: 12 passed, 0 failed; check/tree --ax/reload/largest text size (53px, 26 screens): no findings; contract verify: done; 0 findings`.
+  - `bun run build`: exit 0, `0 warnings`, emitted `dist/app-CMSTUji3.js` (`181985 B`).
+  - Independent read-only verifier (`e260c362`): **S12 PASS**, **S13 PASS**, **S14 PASS** — zero blockers. Applied Note 2 SQL backfill hardening (`and g.deleted_at is null` and `coalesce(nullif(btrim(mb.title), ''), 'Activity')`) in `20261225123000_v3_block_templates.sql`.
