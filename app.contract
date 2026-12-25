@@ -88,6 +88,7 @@ component KaizenFlow
   // Modes & Habits mutations
   mutation modeCreated as shape Reply queue refreshes modesView, todayView, accountView then afterModeCreated
   mutation modeEdited as shape Reply queue refreshes modesView, todayView, accountView then afterModeEdited
+  mutation modeDeleted as shape Reply queue refreshes modesView, todayView, accountView then afterModeDeleted
   mutation templateCreated as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateCreated
   mutation templateEdited as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateEdited
   mutation templateDeleted as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateDeleted
@@ -108,7 +109,7 @@ component KaizenFlow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
   derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(templateEdited) or pending(modeBlockEdited) or pending(habitEdited)
-  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(templateCreated) or pending(templateDeleted) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
+  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeDeleted) or pending(templateCreated) or pending(templateDeleted) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
   derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
   task tick mount
@@ -303,17 +304,23 @@ component KaizenFlow
     inlineError = ""
     send modeEdited = saveModeEdit(modeId, name, shutdownText, weekdaysCsv, at)
 
-  action submitTemplateCreate(title: string, areaId: string, isRest: bool, goalId: string)
+  action submitModeDelete(modeId: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
-    send templateCreated = createBlockTemplateItem(title, areaId, isRest, goalId, time.resolvedLocale, at)
+    send modeDeleted = removeDayMode(modeId, time.resolvedLocale, at)
 
-  action submitTemplateEdit(templateId: string, title: string, areaId: string, isRest: bool, goalId: string)
+  action submitTemplateCreate(title: string, areaId: string, isRest: bool)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    inlineError = ""
+    send templateCreated = createBlockTemplateItem(title, areaId, isRest, time.resolvedLocale, at)
+
+  action submitTemplateEdit(templateId: string, title: string, areaId: string, isRest: bool)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send templateEdited = editBlockTemplateItem(templateId, title, areaId, isRest, goalId, time.resolvedLocale, at)
+    send templateEdited = editBlockTemplateItem(templateId, title, areaId, isRest, time.resolvedLocale, at)
 
   action submitTemplateDelete(templateId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -460,6 +467,17 @@ component KaizenFlow
   action afterModeEdited
     handleInlineReply(modeEdited)
 
+  action afterModeDeleted
+    match modeDeleted
+      case some(r)
+        if r.ok
+          inlineError = ""
+          nav = back(nav)
+        else
+          inlineError = r.error
+      case none
+        inlineError = t("common.saveError")
+
   action afterTemplateCreated
     handleInlineReply(templateCreated)
 
@@ -597,7 +615,7 @@ component KaizenFlow
                 ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddTemplate=submitTemplateCreate, onDeleteTemplate=submitTemplateDelete, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
               else if e.name == "editTemplate"
                 for tpl in modesView.templates.filter(x => x.id == e.params.id) key=tpl.id
-                  EditBlockTemplateSheet(route=e.id, template=tpl, areas=modesView.areas, goals=modesView.goals, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitTemplateEdit, onCancel=back)
+                  EditBlockTemplateSheet(route=e.id, template=tpl, areas=modesView.areas, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitTemplateEdit, onCancel=back)
               else if e.name == "addMode"
                 AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
               else if e.name == "editHabit"
@@ -605,7 +623,7 @@ component KaizenFlow
                   EditHabitSheet(route=e.id, habit=h, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitHabitEdit, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
-                  ModeDetailScreen(route=e.id, mode=m, templates=modesView.templates, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onDragTemplateBlock=submitTemplateBlockDrag, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
+                  ModeDetailScreen(route=e.id, mode=m, templates=modesView.templates, canDelete=(modesView.modes.length > 1), busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onDeleteMode=submitModeDelete, onAddTemplateBlock=addTemplateBlock, onDragTemplateBlock=submitTemplateBlockDrag, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "editModeBlock"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   for b in m.blocks.filter(x => x.id == e.params.blockId) key=b.id

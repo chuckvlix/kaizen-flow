@@ -1,6 +1,7 @@
 import type { Sources } from '../../../app.contract.d.ts';
 import {
   BlockOverlapError,
+  LastModeError,
   TemplateInUseError,
   addModeBlock,
   archiveHabit,
@@ -9,12 +10,12 @@ import {
   createDayMode,
   createHabit,
   deleteBlockTemplate,
+  deleteDayMode,
   deleteModeBlock,
   listAllModeBlocks,
   listBlockTemplates,
   listDayModes,
   listGoalAreas,
-  listGoals,
   listHabits,
   updateBlockTemplate,
   updateDayMode,
@@ -46,6 +47,7 @@ export const modesSources: Pick<
   | 'loadModesView'
   | 'createMode'
   | 'saveModeEdit'
+  | 'removeDayMode'
   | 'createBlockTemplateItem'
   | 'editBlockTemplateItem'
   | 'removeBlockTemplateItem'
@@ -58,21 +60,19 @@ export const modesSources: Pick<
 > = {
   loadModesView: async ([locale, _nowMs], store, storage) => {
     if (!getStoredSession(store)) {
-      return { modes: [], templates: [], areas: [], habits: [], goals: [] };
+      return { modes: [], templates: [], areas: [], habits: [] };
     }
     try {
       return await useDb(storage, async (db) => {
-        const [modes, allBlocks, templates, tplCounts, areas, habits, goals] = await Promise.all([
+        const [modes, allBlocks, templates, tplCounts, areas, habits] = await Promise.all([
           listDayModes(db),
           listAllModeBlocks(db),
           listBlockTemplates(db),
           countModeBlocksByTemplate(db),
           listGoalAreas(db),
           listHabits(db),
-          listGoals(db),
         ]);
 
-        const goalTitleById = new Map(goals.map((g) => [g.id, g.title]));
         const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
         const tplById = new Map(templates.map((tpl) => [tpl.id, tpl]));
 
@@ -114,8 +114,6 @@ export const modesSources: Pick<
                   startText: formatMinute(b.start_minute),
                   endText: formatMinute(b.end_minute),
                   timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
-                  goalId: b.goal_id ?? '',
-                  goalTitle: b.goal_id ? (goalTitleById.get(b.goal_id) ?? '') : '',
                 };
               }),
             };
@@ -128,8 +126,6 @@ export const modesSources: Pick<
               areaId: tpl.area_id,
               areaName: areaNameById.get(tpl.area_id) ?? '',
               isRest: tpl.is_rest,
-              goalId: tpl.goal_id ?? '',
-              goalTitle: tpl.goal_id ? (goalTitleById.get(tpl.goal_id) ?? '') : '',
               usageCount,
               canDelete: usageCount === 0,
             };
@@ -145,20 +141,11 @@ export const modesSources: Pick<
               title: h.title,
               weeklyTargetDays: h.weekly_target_days,
             })),
-          goals: goals
-            .filter((g) => !g.archived)
-            .map((g) => ({
-              id: g.id,
-              title: g.title,
-              areaId: g.area_id,
-              areaName: areaNameById.get(g.area_id) ?? g.area,
-              nextMilestone: '',
-            })),
         };
       });
     } catch (err) {
       if (isBakeStorageError(err)) {
-        return { modes: [], templates: [], areas: [], habits: [], goals: [] };
+        return { modes: [], templates: [], areas: [], habits: [] };
       }
       throw err;
     }
@@ -212,7 +199,29 @@ export const modesSources: Pick<
     return { ok: true, error: '' };
   },
 
-  createBlockTemplateItem: async ([title, areaId, isRest, goalId, locale, nowMs], store, storage) => {
+  removeDayMode: async ([modeId, locale, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    const es = isSpanishLocale(locale);
+    try {
+      await useDb(storage, (db) => deleteDayMode(db, modeId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      if (err instanceof LastModeError) {
+        return {
+          ok: false,
+          error: es
+            ? 'No se puede eliminar el último modo de día activo.'
+            : err.message,
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : (es ? 'No se pudo eliminar el modo.' : 'Could not delete mode.'),
+      };
+    }
+  },
+
+  createBlockTemplateItem: async ([title, areaId, isRest, locale, nowMs], store, storage) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
@@ -237,7 +246,7 @@ export const modesSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             isRest,
-            goalId: goalId.trim() || null,
+            goalId: null,
           },
           nowMs,
           undefined,
@@ -253,7 +262,7 @@ export const modesSources: Pick<
     }
   },
 
-  editBlockTemplateItem: async ([templateId, title, areaId, isRest, goalId, locale, nowMs], store, storage) => {
+  editBlockTemplateItem: async ([templateId, title, areaId, isRest, locale, nowMs], store, storage) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
     const cleanTitle = title.trim();
@@ -278,7 +287,7 @@ export const modesSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             isRest,
-            goalId: goalId.trim() || null,
+            goalId: null,
           },
           nowMs,
         ),

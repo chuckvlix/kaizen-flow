@@ -1,5 +1,5 @@
 use EmptyState from "exact:content"
-use GoalOption, blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth from "../today/ui.contract"
+use blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth from "../today/ui.contract"
 use TimeSelect from "../shared/time.contract"
 
 shape AreaOption
@@ -12,8 +12,6 @@ shape BlockTemplateItem
   areaId: string
   areaName: string
   isRest: bool
-  goalId: string
-  goalTitle: string
   usageCount: number
   canDelete: bool
 
@@ -30,8 +28,6 @@ shape ModeBlockItem
   startText: string
   endText: string
   timeRange: string
-  goalId: string
-  goalTitle: string
 
 shape ModeConfigItem
   id: string
@@ -59,7 +55,6 @@ shape ModesView
   templates: BlockTemplateItem[]
   areas: AreaOption[]
   habits: HabitConfigItem[]
-  goals: GoalOption[]
 
 fn joinWeekdays(sun: bool, mon: bool, tue: bool, wed: bool, thu: bool, fri: bool, sat: bool): string = [(sun ? "0" : ""), (mon ? "1" : ""), (tue ? "2" : ""), (wed ? "3" : ""), (thu ? "4" : ""), (fri ? "5" : ""), (sat ? "6" : "")].filter(x => x != "").join(",")
 
@@ -100,7 +95,6 @@ component ModesScreen
   state tplTitle = ""
   state tplAreaId = ""
   state tplIsRestText = "no"
-  state tplGoalId = ""
   derive effectiveTplAreaId = (tplAreaId != "" ? tplAreaId : match view.areas.at(0) { case some(a) => a.id, case none => "" })
   derive habitTarget = match parseNumber(habitTargetText) { case some(n) => round(n), case none => 5 }
   action editTplTitle(v: string)
@@ -109,14 +103,11 @@ component ModesScreen
     tplAreaId = v
   action pickTplRest(v: string)
     tplIsRestText = v
-  action pickTplGoal(v: string)
-    tplGoalId = v
   action submitTemplate
     if tplTitle.trim() != "" and effectiveTplAreaId != ""
-      onAddTemplate(tplTitle, effectiveTplAreaId, tplIsRestText == "yes", tplGoalId)
+      onAddTemplate(tplTitle, effectiveTplAreaId, tplIsRestText == "yes")
       tplTitle = ""
       tplIsRestText = "no"
-      tplGoalId = ""
   action editHabitTitle(v: string)
     habitTitle = v
   action editHabitTarget(v: string)
@@ -204,10 +195,6 @@ component ModesScreen
                       select value=tplIsRestText change=pickTplRest aria-label=t("templates.restAria") testId="new-template-rest"
                         option t("templates.typeProductive") value="no"
                         option t("templates.typeRest") value="yes"
-                      select value=tplGoalId change=pickTplGoal aria-label=t("templates.goalAria") testId="new-template-goal"
-                        option t("modeDetail.noLinkedGoal") value=""
-                        for g in view.goals key=g.id
-                          option g.title value=g.id
                       button press=submitTemplate disabled=(busy or tplTitle.trim() == "" or effectiveTplAreaId == "") appearance="none" background-color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "surface.subtle" : "action.primary") color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-template-btn"
                         text t("templates.addBtn") font-size="0.875rem" font-weight=500
                     if errorText != ""
@@ -224,7 +211,7 @@ component ModesScreen
                               if tpl.isRest
                                 row padding="2px 6px" border-radius=999 background-color="surface.subtle"
                                   text t("cat.rest") font-size="0.6875rem" font-weight=500 color="text.secondary"
-                            text (tpl.goalTitle != "" ? `${tpl.areaName} · ${tpl.goalTitle} · ${tpl.usageCount == 1 ? t("templates.usedOne", count=tpl.usageCount) : t("templates.usedMany", count=tpl.usageCount)}` : `${tpl.areaName} · ${tpl.usageCount == 1 ? t("templates.usedOne", count=tpl.usageCount) : t("templates.usedMany", count=tpl.usageCount)}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                            text `${tpl.areaName} · ${tpl.usageCount == 1 ? t("templates.usedOne", count=tpl.usageCount) : t("templates.usedMany", count=tpl.usageCount)}` font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                           link href=path("editTemplate", tpl.id) aria-label=t("templates.editAria", title=tpl.title) testId=`edit-template-${tpl.id}`
                             row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
                               image "symbol:pencil" color="text.primary"
@@ -236,7 +223,6 @@ component EditBlockTemplateSheet
     route: number
     template: BlockTemplateItem
     areas: AreaOption[]
-    goals: GoalOption[]
     busy: bool
     errorText: string
     onSubmitSave: action
@@ -244,7 +230,6 @@ component EditBlockTemplateSheet
   state title = template.title
   state areaId = template.areaId
   state isRestText = (template.isRest ? "yes" : "no")
-  state goalId = template.goalId
   derive invalid = busy or title.trim() == "" or areaId == ""
   action editTitle(v: string)
     title = v
@@ -252,11 +237,9 @@ component EditBlockTemplateSheet
     areaId = v
   action pickRest(v: string)
     isRestText = v
-  action pickGoal(v: string)
-    goalId = v
   action save
     if not invalid
-      onSubmitSave(template.id, title, areaId, isRestText == "yes", goalId)
+      onSubmitSave(template.id, title, areaId, isRestText == "yes")
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`edit-template-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -279,12 +262,6 @@ component EditBlockTemplateSheet
             select value=isRestText change=pickRest aria-label=t("templates.restAria") testId="edit-template-rest"
               option t("templates.typeProductive") value="no"
               option t("templates.typeRest") value="yes"
-          row align-items="center" justify-content="space-between" gap=8
-            text t("modeDetail.tmplGoalLabel")
-            select value=goalId change=pickGoal aria-label=t("templates.goalAria") testId="edit-template-goal"
-              option t("modeDetail.noLinkedGoal") value=""
-              for g in goals key=g.id
-                option g.title value=g.id
           footer
             text t("templates.editFooter")
         if errorText != ""
@@ -343,15 +320,18 @@ component ModeDetailScreen
     route: number
     mode: ModeConfigItem
     templates: BlockTemplateItem[]
+    canDelete: bool
     busy: bool
     errorText: string
     onSaveMode: action
+    onDeleteMode: action
     onAddTemplateBlock: action
     onDragTemplateBlock: action
     onRemoveTemplateBlock: action
     onBack: action
   state name = mode.name
   state shutdownText = mode.shutdownLabel
+  derive deleteDialogId = `delete-mode-confirm-${route}`
   state sun = mode.sun
   state mon = mode.mon
   state tue = mode.tue
@@ -397,6 +377,12 @@ component ModeDetailScreen
     sat = not sat
   action saveSettings
     onSaveMode(mode.id, name, shutdownText, weekdaysCsv)
+
+  action openDeleteConfirm
+    showModal(deleteDialogId)
+
+  action confirmDelete
+    onDeleteMode(mode.id)
 
   action pickTemplate(v: string)
     selectedTemplateId = v
@@ -516,9 +502,13 @@ component ModeDetailScreen
                 text t("modeDetail.sat") font-size="0.75rem" font-weight=500
               button press=toggleSun appearance="none" padding="8px 12px" border-radius=8 background-color=(sun ? "action.primary" : "surface.subtle") color=(sun ? "ink.on-action" : "text.primary")
                 text t("modeDetail.sun") font-size="0.75rem" font-weight=500
-            row
+            row flex-wrap="wrap" align-items="center" justify-content="space-between" gap=8
               button press=saveSettings disabled=(busy or name.trim() == "") appearance="none" background-color=(name.trim() == "" ? "surface.subtle" : "action.primary") color=(name.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="mode-settings-save"
                 text t("modeDetail.saveSettings") font-size="0.875rem" font-weight=500
+              button press=openDeleteConfirm disabled=(busy or not canDelete) destructive=true appearance="none" padding="8px 14px" border-radius=8 background-color="surface.subtle" color=(canDelete ? "signal.red" : "text.secondary") testId="delete-mode-btn"
+                text t("modeDetail.deleteMode") font-size="0.875rem" font-weight=500
+            if not canDelete
+              text t("modeDetail.cannotDeleteLastHint") font-size="0.75rem" color="text.secondary" testId="cannot-delete-last-hint"
 
           column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="mode-timeline-card"
             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
@@ -568,12 +558,18 @@ component ModeDetailScreen
                   row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle"
                     column flex="1 1 10rem" min-width=0 gap=4
                       text b.title font-size="0.875rem" font-weight=600 color="text.primary"
-                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.areaLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.areaLabel}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                      text `${b.timeRange} · ${b.areaLabel}` font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                     link href=path("editModeBlock", mode.id, b.id) aria-label=t("modeDetail.editBlockAria", title=b.title) testId=`edit-mode-block-${b.id}`
                       row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
                         image "symbol:pencil" color="text.primary"
                     button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=b.title)
                       image "symbol:delete"
+      dialog id=deleteDialogId role="alertdialog" aria-label=t("modeDetail.deleteConfirmTitle")
+        text t("modeDetail.deleteConfirmMsg", name=mode.name)
+        button press=confirmDelete commandfor=deleteDialogId command="close" destructive=true testId="confirm-delete-mode"
+          text t("modeDetail.confirmDelete")
+        button commandfor=deleteDialogId command="close" testId="cancel-delete-mode"
+          text t("common.cancel")
 
 component AddModeSheet
   props
@@ -647,10 +643,6 @@ component EditModeBlockSheet
           row align-items="center" justify-content="space-between" gap=8
             text t("modeDetail.areaLabel")
             text block.areaLabel color="text.secondary"
-          if block.goalTitle != ""
-            row align-items="center" justify-content="space-between" gap=8
-              text t("modeDetail.tmplGoalLabel")
-              text block.goalTitle color="text.secondary"
           footer
             text t("modeDetail.editBlockCatalogHint")
         section
