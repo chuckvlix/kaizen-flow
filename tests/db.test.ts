@@ -1,6 +1,6 @@
 import { Database as BunSqlite } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
-import type { SQLCommand, SQLExecution, SQLRows, SQLValue } from '../app.contract.d.ts';
+import type { SQLCommand, SQLExecution, SQLRows, SQLValue, Store } from '../app.contract.d.ts';
 import {
   addAdHocBlock,
   addGoalMilestone,
@@ -55,6 +55,8 @@ import {
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
+import { todaySources } from '../src/features/today/data.ts';
+import { PROJECT, SESSION } from '../src/supabase/auth.ts';
 
 /** Adapter wrapping bun:sqlite in-memory DB to match Exact's SQLite contract. */
 function createMemoryDb(): { adapter: DbAdapter; raw: BunSqlite } {
@@ -1226,6 +1228,77 @@ describe('SQLite schema, seeding & repository operations', () => {
 
       // Deleting the last remaining Day Mode fails with LastModeError.
       await expect(deleteDayMode(adapter, weekend.id, 1500)).rejects.toBeInstanceOf(LastModeError);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('todaySources loads area metadata and updates weeklyGoalPercent/nextMilestone when assigning or clearing a goal', async () => {
+    const { adapter, raw } = createMemoryDb();
+    const map = new Map<string, string>([
+      [
+        SESSION,
+        JSON.stringify({
+          project: PROJECT,
+          access_token: 'tok-1',
+          refresh_token: 'ref-1',
+          expires_in: 3600,
+          expires_at: 9_999_999_999,
+          user: { id: 'u-1', email: 'test@example.com', is_anonymous: false },
+        }),
+      ],
+    ]);
+    const store = {
+      get: (k: string) => map.get(k) ?? null,
+      set: (k: string, v: string) => map.set(k, v),
+      forget: (k: string) => map.delete(k),
+      has: (k: string) => map.has(k),
+      exclusive: async <T,>(_n: string, w: () => Promise<T>) => w(),
+    } as unknown as Store;
+    const storage = {
+      sqlite: {
+        open: async () => ({
+          execute: adapter.execute,
+          query: adapter.query,
+          transaction: adapter.transaction,
+          close: async () => {},
+        }),
+      },
+    } as unknown as Parameters<typeof todaySources.loadTodayView>[2];
+
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const minuteTick = Math.floor(Date.parse('2026-12-16T14:00:00Z') / 60_000);
+
+      let view = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
+      const deepWork = view.blocks.find((b) => b.title === 'Deep Work')!;
+      const mvpGoal = view.goals.find((g) => g.title === 'Ship Core Product MVP')!;
+      expect(deepWork.goalId).toBe('');
+      expect(deepWork.areaLabel).toBe('Work');
+      expect(deepWork.areaId).toBe(mvpGoal.areaId);
+      expect(mvpGoal.nextMilestone).toBe('Define core workflow & data model');
+      expect(view.weeklyGoalPercent).toBe(0);
+
+      await todaySources.setBlockStatus(
+        [deepWork.id, 'done', 120, mvpGoal.id, '', '', Date.parse('2026-12-16T15:00:00Z')],
+        store,
+        storage,
+      );
+      view = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
+      expect(view.blocks.find((b) => b.id === deepWork.id)?.goalId).toBe(mvpGoal.id);
+      expect(view.blocks.find((b) => b.id === deepWork.id)?.nextMilestone).toBe('Define core workflow & data model');
+      expect(view.weeklyGoalPercent).toBe(8);
+
+      // Clearing goal back to empty string resets weekly progress.
+      await todaySources.setBlockStatus(
+        [deepWork.id, 'done', 120, '', '', '', Date.parse('2026-12-16T15:05:00Z')],
+        store,
+        storage,
+      );
+      view = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
+      expect(view.blocks.find((b) => b.id === deepWork.id)?.goalId).toBe('');
+      expect(view.weeklyGoalPercent).toBe(0);
     } finally {
       raw.close();
     }

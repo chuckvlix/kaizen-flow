@@ -43,8 +43,9 @@ test "starter workday schedule and habits load after sign in"
   expect text "active-mode-name" == "Workday"
   expect text "day-label" == "Today"
   expect state todayView.blocks.length == 4
-  expect state todayView.blocks.0 .title == "Morning Deep Work"
-  expect state todayView.blocks.0 .nextMilestone == "Define core workflow & data model"
+  expect state todayView.blocks.0 .title == "Deep Work"
+  expect state todayView.blocks.0 .goalId == ""
+  expect state todayView.blocks.0 .nextMilestone == ""
   expect state todayView.habits.length == 3
   expect state todayView.weeklyGoalPercent == 0
 
@@ -57,13 +58,19 @@ test "completing a block and toggling a habit updates weekly progress"
   tap "auth-submit"
   clock data
   clock settle
-  tap "Morning Deep Work"
+  tap "Evening Wind-down"
   clock settle
+  expect tree missing "block-goal-select"
+  tap "block-cancel"
+  clock settle
+  tap "Deep Work"
+  clock settle
+  expect tree has "block-goal-select"
   tap "block-save"
   clock data
   clock settle
   expect state todayView.blocks.0 .status == "done"
-  expect state todayView.weeklyGoalPercent == 8
+  expect state todayView.weeklyGoalPercent == 0
   tap "Mark Hydration (2L) done"
   clock data
   expect state todayView.habits.0 .completedToday == true
@@ -82,7 +89,7 @@ test "partial block logs actual minutes and kaizen friction tag"
   tap "auth-submit"
   clock data
   clock settle
-  tap "Focused Study / Reading"
+  tap "Learning"
   clock settle
   type "block-action-select" "partial"
   type "partial-minutes" "35"
@@ -103,7 +110,7 @@ test "moving a block rejects overlapping slot and succeeds with free time slot"
   tap "auth-submit"
   clock data
   clock settle
-  tap "Strength & Cardio"
+  tap "Exercise"
   clock settle
   type "block-action-select" "move"
   type "friction-select" "unexpected_errand"
@@ -256,6 +263,7 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   expect state modesView.modes.length == 2
   expect state modesView.templates.length == 7
   expect tree has "manage-templates-card"
+  expect tree missing "new-template-goal"
   type "new-template-title" "Light Study"
   tap "add-template-btn"
   clock data
@@ -275,7 +283,7 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   tap "Delete Unused Activity"
   clock data
   expect state modesView.templates.length == 8
-  tap "Delete Morning Deep Work"
+  tap "Delete Deep Work"
   clock data
   expect tree has "templates-error"
   expect state modesView.templates.length == 8
@@ -309,7 +317,7 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   clock data
   expect tree has "mode-blocks-error"
   expect state modesView.modes.2 .blocks.length == 1
-  tap "Edit Morning Deep Work"
+  tap "Edit Deep Work"
   clock settle
   expect tree missing "edit-tmpl-title"
   type "edit-tmpl-start-hour" "09"
@@ -329,16 +337,21 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   tap "tmpl-add-btn"
   clock data
   expect state modesView.modes.2 .blocks.length == 2
-  tap "mode-detail-back"
+  tap "delete-mode-btn"
   clock settle
+  expect tree has "confirm-delete-mode"
+  tap "confirm-delete-mode"
+  clock data
+  clock settle
+  expect state modesView.modes.length == 2
   tap "mode-link-Workday"
   clock settle
-  tap "tl-block-Morning Deep Work" drag 0 -30 over 200
+  tap "tl-block-Deep Work" drag 0 -30 over 200
   clock data
   expect tree has "mode-timeline"
   expect state modesView.modes.0 .blocks.0 .startMinute == 480
   expect state modesView.modes.0 .blocks.0 .endMinute == 600
-  tap "tl-bot-Morning Deep Work" drag 0 100 over 200
+  tap "tl-bot-Deep Work" drag 0 100 over 200
   clock data
   expect state modesView.modes.0 .blocks.0 .startMinute == 480
   expect state modesView.modes.0 .blocks.0 .endMinute == 700
@@ -369,7 +382,7 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   tap "auth-submit"
   clock data
   clock settle
-  tap "Focused Study / Reading"
+  tap "Learning"
   clock settle
   type "block-action-select" "partial"
   type "partial-minutes" "30"
@@ -382,7 +395,7 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   clock settle
   expect state kaizenView.partialBlocks == 1
   expect state kaizenView.frictions.0 .tag == "low_energy"
-  type "kaizen-keep-input" "Morning Deep Work worked well"
+  type "kaizen-keep-input" "Deep Work worked well"
   type "kaizen-adjust-input" "Shorten afternoon block"
   tap "kaizen-save-review"
   clock data
@@ -391,7 +404,7 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   reload
   tap "tab-kaizen"
   clock data
-  expect state kaizenView.keepNote == "Morning Deep Work worked well"
+  expect state kaizenView.keepNote == "Deep Work worked well"
   expect state kaizenView.adjustNote == "Shorten afternoon block"
 
 test "settings tab manages theme, language, sync, and sign out back to login gate"
