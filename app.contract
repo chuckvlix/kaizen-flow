@@ -181,11 +181,11 @@ component KaizenFlow
     now = performanceNow()
     send habitToggled = toggleHabit(habitId, selectedDate, completed, at)
 
-  action submitBlockStatus(blockId: string, status: string, actualMinutes: number, frictionTag: string, frictionNote: string)
+  action submitBlockStatus(blockId: string, status: string, actualMinutes: number, goalId: string, frictionTag: string, frictionNote: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send blockUpdated = setBlockStatus(blockId, status, actualMinutes, frictionTag, frictionNote, at)
+    send blockUpdated = setBlockStatus(blockId, status, actualMinutes, goalId, frictionTag, frictionNote, at)
 
   action submitBlockReschedule(blockId: string, startText: string, endText: string, frictionTag: string, frictionNote: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -221,7 +221,7 @@ component KaizenFlow
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send quickSkipped = setBlockStatus(blockId, "skipped", 0, "", "", at)
+    send quickSkipped = setBlockStatus(blockId, "skipped", 0, "", "", "", at)
 
   action completeShutdown
     let at = floor(time.epochAtZero + performanceNow())
@@ -567,7 +567,7 @@ component KaizenFlow
                 TodayScreen(route=e.id, scrollId=`content-${e.id}`, view=todayView, dayLabel=dayLabel, dayOffset=dayOffset, showBrand=isCompact, loading=pending(todayView), failedRead=failed(todayView), onPrevDay=prevDay, onNextDay=nextDay, onResetDay=resetDay, onToggleHabit=toggleHabit, onReload=reloadToday)
               else if e.name == "blockAction"
                 for b in todayView.blocks.filter(x => x.id == e.params.id) key=b.id
-                  BlockActionSheet(route=e.id, block=b, tomorrowKey=todayView.tomorrowKey, busy=anySheetBusy, errorText=sheetError, onSubmitStatus=submitBlockStatus, onSubmitReschedule=submitBlockReschedule, onSubmitMove=submitBlockMove, onCancel=back)
+                  BlockActionSheet(route=e.id, block=b, goals=todayView.goals, tomorrowKey=todayView.tomorrowKey, busy=anySheetBusy, errorText=sheetError, onSubmitStatus=submitBlockStatus, onSubmitReschedule=submitBlockReschedule, onSubmitMove=submitBlockMove, onCancel=back)
               else if e.name == "addBlock"
                 AddBlockSheet(route=e.id, view=todayView, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitBlockCreate, onCancel=back)
               else if e.name == "shutdown"

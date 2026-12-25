@@ -4,7 +4,10 @@ import {
   completeDayShutdown,
   getOrCreateDaySchedule,
   getWeeklyOverview,
+  listAllModeBlocks,
+  listBlockTemplates,
   listDayModes,
+  listGoalAreas,
   listGoalMilestones,
   listGoals,
   moveBlockToDate,
@@ -94,10 +97,13 @@ export const todaySources: Pick<
           undefined,
           session.user.id,
         );
-        const [modes, goals, milestones, weekly] = await Promise.all([
+        const [modes, goals, milestones, areas, modeBlocks, templates, weekly] = await Promise.all([
           listDayModes(db),
           listGoals(db),
           listGoalMilestones(db),
+          listGoalAreas(db),
+          listAllModeBlocks(db),
+          listBlockTemplates(db),
           getWeeklyOverview(db, getIsoWeekStart(activeDate)),
         ]);
 
@@ -106,8 +112,37 @@ export const todaySources: Pick<
         const shutdown = evaluateShutdownState(schedule.instance, schedule.blocks, effectiveMinute);
         const activeMode = modes.find((m) => m.id === schedule.instance.mode_id);
         const goalById = new Map(goals.map((g) => [g.id, g]));
+        const areaById = new Map(areas.map((a) => [a.id, a]));
+        const areaByLowerName = new Map(areas.map((a) => [a.name.trim().toLowerCase(), a]));
+        const modeBlockById = new Map(modeBlocks.map((mb) => [mb.id, mb]));
+        const tplById = new Map(templates.map((tpl) => [tpl.id, tpl]));
         const habitLogByHabit = new Map(schedule.habitLogs.map((l) => [l.habit_id, l]));
         const weeklyHabitMap = new Map(weekly.habits.map((h) => [h.habit_id, h]));
+
+        const resolveBlockArea = (b: (typeof schedule.blocks)[number]): { areaId: string; areaLabel: string } => {
+          if (b.category === 'rest') {
+            return { areaId: '', areaLabel: categoryLabel('rest', locale) };
+          }
+          const srcMb = b.source_mode_block_id ? modeBlockById.get(b.source_mode_block_id) : undefined;
+          const srcTpl = srcMb?.template_id ? tplById.get(srcMb.template_id) : undefined;
+          if (srcTpl) {
+            const area = areaById.get(srcTpl.area_id);
+            if (area) return { areaId: area.id, areaLabel: area.name };
+          }
+          const fallbackName =
+            b.category === 'deep_work'
+              ? 'work'
+              : b.category === 'study'
+                ? 'study'
+                : b.category === 'exercise'
+                  ? 'exercise'
+                  : '';
+          const fallbackArea = fallbackName ? areaByLowerName.get(fallbackName) : undefined;
+          if (fallbackArea) {
+            return { areaId: fallbackArea.id, areaLabel: fallbackArea.name };
+          }
+          return { areaId: '', areaLabel: categoryLabel(b.category, locale) };
+        };
 
         return {
           dateKey: activeDate,
@@ -130,20 +165,29 @@ export const todaySources: Pick<
           })),
           goals: goals
             .filter((g) => !g.archived)
-            .map((g) => ({
-              id: g.id,
-              title: g.title,
-            })),
+            .map((g) => {
+              const nextMs = g.has_milestones ? getNextMilestone(milestones, g.id) : null;
+              return {
+                id: g.id,
+                title: g.title,
+                areaId: g.area_id,
+                areaName: areaById.get(g.area_id)?.name ?? g.area,
+                nextMilestone: nextMs?.title ?? '',
+              };
+            }),
           blocks: schedule.blocks.map((b) => {
             const goal = b.goal_id ? goalById.get(b.goal_id) : undefined;
             const nextMs =
               goal && goal.has_milestones ? getNextMilestone(milestones, goal.id) : null;
             const frictionTag = b.friction_tag ?? '';
+            const resolvedArea = resolveBlockArea(b);
             return {
               id: b.id,
               title: b.title,
               category: b.category,
               categoryLabel: categoryLabel(b.category, locale),
+              areaId: resolvedArea.areaId,
+              areaLabel: resolvedArea.areaLabel,
               timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
               startText: formatMinute(b.start_minute),
               endText: formatMinute(b.end_minute),
@@ -203,7 +247,7 @@ export const todaySources: Pick<
   },
 
   setBlockStatus: async (
-    [blockId, rawStatus, actualMinutes, rawFrictionTag, frictionNote, nowMs],
+    [blockId, rawStatus, actualMinutes, rawGoalId, rawFrictionTag, frictionNote, nowMs],
     store,
     storage,
   ) => {
@@ -217,6 +261,11 @@ export const todaySources: Pick<
       return { ok: false, error: 'Enter actual minutes between 1 and 1440 for a partial block.' };
     }
 
+    const goalIdUpdate =
+      status === 'done' || status === 'partial' || status === 'planned'
+        ? rawGoalId.trim() || null
+        : undefined;
+
     await useDb(storage, (db) =>
       updateBlockStatus(
         db,
@@ -226,6 +275,7 @@ export const todaySources: Pick<
         normalizeFrictionTag(rawFrictionTag),
         frictionNote.trim(),
         nowMs,
+        goalIdUpdate,
       ),
     );
     return { ok: true, error: '' };

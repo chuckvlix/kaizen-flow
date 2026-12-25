@@ -150,6 +150,9 @@ export const modesSources: Pick<
             .map((g) => ({
               id: g.id,
               title: g.title,
+              areaId: g.area_id,
+              areaName: areaNameById.get(g.area_id) ?? g.area,
+              nextMilestone: '',
             })),
         };
       });
