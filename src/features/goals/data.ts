@@ -5,6 +5,7 @@ import {
   addGoalMilestone,
   archiveGoalById,
   countGoalsByArea,
+  countTemplatesByArea,
   createGoal,
   createGoalArea,
   deleteGoalArea,
@@ -44,6 +45,16 @@ const MAX_WEEKLY_TARGET = 10_080;
 function formatAreaError(err: unknown, locale: string, fallbackEn: string, fallbackEs: string): string {
   const es = isSpanishLocale(locale);
   if (err instanceof AreaInUseError) {
+    if (err.goalCount > 0 && err.templateCount > 0) {
+      return es
+        ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta' : 'metas'} y ${err.templateCount} ${err.templateCount === 1 ? 'actividad' : 'actividades'} asociadas.`
+        : `Cannot delete this area because ${err.goalCount} ${err.goalCount === 1 ? 'goal' : 'goals'} and ${err.templateCount} ${err.templateCount === 1 ? 'activity' : 'activities'} still belong to it.`;
+    }
+    if (err.templateCount > 0) {
+      return es
+        ? `No se puede eliminar esta área porque tiene ${err.templateCount} ${err.templateCount === 1 ? 'actividad asociada' : 'actividades asociadas'}.`
+        : `Cannot delete this area because ${err.templateCount} ${err.templateCount === 1 ? 'activity still belongs' : 'activities still belong'} to it.`;
+    }
     return es
       ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta asociada' : 'metas asociadas'}.`
       : `Cannot delete this area because ${err.goalCount} ${err.goalCount === 1 ? 'goal still belongs' : 'goals still belong'} to it.`;
@@ -82,9 +93,10 @@ export const goalsSources: Pick<
 
     try {
       return await useDb(storage, async (db) => {
-        const [areas, areaCounts, goals, milestones, weekly] = await Promise.all([
+        const [areas, areaCounts, templateCounts, goals, milestones, weekly] = await Promise.all([
           listGoalAreas(db),
           countGoalsByArea(db),
+          countTemplatesByArea(db),
           listGoals(db),
           listGoalMilestones(db),
           getWeeklyOverview(db, weekStartKey),
@@ -97,11 +109,12 @@ export const goalsSources: Pick<
           weekStartKey,
           areas: areas.map((a) => {
             const goalCount = areaCounts.get(a.id) ?? 0;
+            const templateCount = templateCounts.get(a.id) ?? 0;
             return {
               id: a.id,
               name: a.name,
               goalCount,
-              canDelete: goalCount === 0,
+              canDelete: goalCount === 0 && templateCount === 0,
             };
           }),
           goals: goals

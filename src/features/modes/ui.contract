@@ -2,11 +2,29 @@ use EmptyState from "exact:content"
 use GoalOption, blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth from "../today/ui.contract"
 use TimeSelect from "../shared/time.contract"
 
+shape AreaOption
+  id: string
+  name: string
+
+shape BlockTemplateItem
+  id: string
+  title: string
+  areaId: string
+  areaName: string
+  isRest: bool
+  goalId: string
+  goalTitle: string
+  usageCount: number
+  canDelete: bool
+
 shape ModeBlockItem
   id: string
+  templateId: string
   title: string
   category: string
   categoryLabel: string
+  areaLabel: string
+  isRest: bool
   startMinute: number
   endMinute: number
   startText: string
@@ -38,6 +56,8 @@ shape HabitConfigItem
 
 shape ModesView
   modes: ModeConfigItem[]
+  templates: BlockTemplateItem[]
+  areas: AreaOption[]
   habits: HabitConfigItem[]
   goals: GoalOption[]
 
@@ -70,12 +90,33 @@ component ModesScreen
     failedRead: bool
     busy: bool
     errorText: string
+    onAddTemplate: action
+    onDeleteTemplate: action
     onAddHabit: action
     onArchiveHabit: action
     onReload: action
   state habitTitle = ""
   state habitTargetText = "5"
+  state tplTitle = ""
+  state tplAreaId = ""
+  state tplIsRestText = "no"
+  state tplGoalId = ""
+  derive effectiveTplAreaId = (tplAreaId != "" ? tplAreaId : match view.areas.at(0) { case some(a) => a.id, case none => "" })
   derive habitTarget = match parseNumber(habitTargetText) { case some(n) => round(n), case none => 5 }
+  action editTplTitle(v: string)
+    tplTitle = v
+  action pickTplArea(v: string)
+    tplAreaId = v
+  action pickTplRest(v: string)
+    tplIsRestText = v
+  action pickTplGoal(v: string)
+    tplGoalId = v
+  action submitTemplate
+    if tplTitle.trim() != "" and effectiveTplAreaId != ""
+      onAddTemplate(tplTitle, effectiveTplAreaId, tplIsRestText == "yes", tplGoalId)
+      tplTitle = ""
+      tplIsRestText = "no"
+      tplGoalId = ""
   action editHabitTitle(v: string)
     habitTitle = v
   action editHabitTarget(v: string)
@@ -145,6 +186,111 @@ component ModesScreen
                       text t("modes.addHabit") font-size="0.875rem" font-weight=500
                   if errorText != ""
                     text errorText font-size="0.8125rem" color="signal.red" testId="modes-error"
+
+              column flex="1 1 340px" min-width=0 gap=16
+                column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-templates-card"
+                  row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                    text t("templates.title") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                    text (view.templates.length == 1 ? t("templates.countOne", count=view.templates.length) : t("templates.countMany", count=view.templates.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                  column gap=8 padding-bottom=12 border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle"
+                    text t("templates.addHeading") font-size="0.875rem" font-weight=600 color="text.primary"
+                    input value=tplTitle input=editTplTitle submit=submitTemplate placeholder=t("templates.titlePlaceholder") aria-label=t("templates.titleAria") testId="new-template-title"
+                    row flex-wrap="wrap" gap=8 align-items="center"
+                      select value=effectiveTplAreaId change=pickTplArea aria-label=t("templates.areaAria") testId="new-template-area"
+                        if view.areas.length == 0
+                          option t("areas.emptyOption") value=""
+                        for a in view.areas key=a.id
+                          option a.name value=a.id
+                      select value=tplIsRestText change=pickTplRest aria-label=t("templates.restAria") testId="new-template-rest"
+                        option t("templates.typeProductive") value="no"
+                        option t("templates.typeRest") value="yes"
+                      select value=tplGoalId change=pickTplGoal aria-label=t("templates.goalAria") testId="new-template-goal"
+                        option t("modeDetail.noLinkedGoal") value=""
+                        for g in view.goals key=g.id
+                          option g.title value=g.id
+                      button press=submitTemplate disabled=(busy or tplTitle.trim() == "" or effectiveTplAreaId == "") appearance="none" background-color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "surface.subtle" : "action.primary") color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-template-btn"
+                        text t("templates.addBtn") font-size="0.875rem" font-weight=500
+                    if errorText != ""
+                      text errorText font-size="0.8125rem" color="signal.red" testId="templates-error"
+                  if view.templates.length == 0
+                    text t("templates.empty") font-size="0.875rem" color="text.secondary"
+                  else
+                    column gap=8
+                      for tpl in view.templates key=tpl.id
+                        row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`template-row-${tpl.id}`
+                          column flex="1 1 10rem" min-width=0 gap=4
+                            row align-items="center" gap=6 flex-wrap="wrap"
+                              text tpl.title font-size="0.875rem" font-weight=600 color="text.primary"
+                              if tpl.isRest
+                                row padding="2px 6px" border-radius=999 background-color="surface.subtle"
+                                  text t("cat.rest") font-size="0.6875rem" font-weight=500 color="text.secondary"
+                            text (tpl.goalTitle != "" ? `${tpl.areaName} · ${tpl.goalTitle} · ${tpl.usageCount == 1 ? t("templates.usedOne", count=tpl.usageCount) : t("templates.usedMany", count=tpl.usageCount)}` : `${tpl.areaName} · ${tpl.usageCount == 1 ? t("templates.usedOne", count=tpl.usageCount) : t("templates.usedMany", count=tpl.usageCount)}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                          link href=path("editTemplate", tpl.id) aria-label=t("templates.editAria", title=tpl.title) testId=`edit-template-${tpl.id}`
+                            row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                              image "symbol:pencil" color="text.primary"
+                          button press=onDeleteTemplate(tpl.id) disabled=busy destructive=true aria-label=t("templates.deleteAria", title=tpl.title) testId=`delete-template-${tpl.id}`
+                            image "symbol:delete"
+
+component EditBlockTemplateSheet
+  props
+    route: number
+    template: BlockTemplateItem
+    areas: AreaOption[]
+    goals: GoalOption[]
+    busy: bool
+    errorText: string
+    onSubmitSave: action
+    onCancel: action
+  state title = template.title
+  state areaId = template.areaId
+  state isRestText = (template.isRest ? "yes" : "no")
+  state goalId = template.goalId
+  derive invalid = busy or title.trim() == "" or areaId == ""
+  action editTitle(v: string)
+    title = v
+  action pickArea(v: string)
+    areaId = v
+  action pickRest(v: string)
+    isRestText = v
+  action pickGoal(v: string)
+    goalId = v
+  action save
+    if not invalid
+      onSubmitSave(template.id, title, areaId, isRestText == "yes", goalId)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`edit-template-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=onCancel aria-label=t("common.cancel") testId="template-form-cancel"
+          image "symbol:close"
+        text t("templates.editTitle") role="heading"
+        button press=save appearance="none" background-color=(invalid ? "surface.subtle" : "action.primary") color=(invalid ? "text.secondary" : "ink.on-action") padding="8px 12px" border-radius=8 disabled=invalid aria-label=t("common.save") testId="save-template-btn"
+          image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
+      list id=`edit-template-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=title input=editTitle submit=save placeholder=t("templates.titlePlaceholder") aria-label=t("templates.titleAria") autofocus=true flex=1 min-width=0 testId="edit-template-title"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("goalForm.area")
+            select value=areaId change=pickArea aria-label=t("templates.areaAria") testId="edit-template-area"
+              for a in areas key=a.id
+                option a.name value=a.id
+          row align-items="center" justify-content="space-between" gap=8
+            text t("templates.restLabel")
+            select value=isRestText change=pickRest aria-label=t("templates.restAria") testId="edit-template-rest"
+              option t("templates.typeProductive") value="no"
+              option t("templates.typeRest") value="yes"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("modeDetail.tmplGoalLabel")
+            select value=goalId change=pickGoal aria-label=t("templates.goalAria") testId="edit-template-goal"
+              option t("modeDetail.noLinkedGoal") value=""
+              for g in goals key=g.id
+                option g.title value=g.id
+          footer
+            text t("templates.editFooter")
+        if errorText != ""
+          section
+            row
+              text errorText color="signal.red" testId="template-form-error"
 
 component EditHabitSheet
   props

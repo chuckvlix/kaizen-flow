@@ -1,7 +1,7 @@
 // Kaizen Flow: Root navigation, clock, theme/locale controls, and feature orchestration.
 use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet, TodayView, Reply, Time, Viewport from "./src/features/today/ui.contract"
 use GoalsScreen, GoalDetailScreen, GoalFormSheet, EditAreaSheet, EditMilestoneSheet, GoalsView from "./src/features/goals/ui.contract"
-use ModesScreen, ModeDetailScreen, AddModeSheet, EditHabitSheet, EditModeBlockSheet, ModesView from "./src/features/modes/ui.contract"
+use ModesScreen, ModeDetailScreen, AddModeSheet, EditHabitSheet, EditModeBlockSheet, EditBlockTemplateSheet, ModesView from "./src/features/modes/ui.contract"
 use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
 use LoginScreen, AccountView from "./src/features/account/ui.contract"
 use SettingsScreen from "./src/features/settings/ui.contract"
@@ -31,6 +31,7 @@ routes nav
   tab modes "/modes"
     addMode "/modes/add"
     editHabit "/modes/habits/:id"
+    editTemplate "/modes/templates/:id"
     modeDetail "/modes/:id"
     editModeBlock "/modes/:id/block/:blockId"
   tab settings "/settings"
@@ -87,6 +88,9 @@ component KaizenFlow
   // Modes & Habits mutations
   mutation modeCreated as shape Reply queue refreshes modesView, todayView, accountView then afterModeCreated
   mutation modeEdited as shape Reply queue refreshes modesView, todayView, accountView then afterModeEdited
+  mutation templateCreated as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateCreated
+  mutation templateEdited as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateEdited
+  mutation templateDeleted as shape Reply queue refreshes modesView, goalsView, accountView then afterTemplateDeleted
   mutation modeBlockAdded as shape Reply queue refreshes modesView, accountView then afterModeBlockAdded
   mutation modeBlockEdited as shape Reply queue refreshes modesView, accountView then afterModeBlockEdited
   mutation modeBlockDragged as shape Reply queue refreshes modesView, accountView then afterModeBlockDragged
@@ -103,8 +107,8 @@ component KaizenFlow
   mutation syncedNow as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSyncedNow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(modeBlockEdited) or pending(habitEdited)
-  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(templateEdited) or pending(modeBlockEdited) or pending(habitEdited)
+  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(templateCreated) or pending(templateDeleted) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
   derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
   task tick mount
@@ -299,6 +303,24 @@ component KaizenFlow
     inlineError = ""
     send modeEdited = saveModeEdit(modeId, name, shutdownText, weekdaysCsv, at)
 
+  action submitTemplateCreate(title: string, areaId: string, isRest: bool, goalId: string)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    inlineError = ""
+    send templateCreated = createBlockTemplateItem(title, areaId, isRest, goalId, time.resolvedLocale, at)
+
+  action submitTemplateEdit(templateId: string, title: string, areaId: string, isRest: bool, goalId: string)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    sheetError = ""
+    send templateEdited = editBlockTemplateItem(templateId, title, areaId, isRest, goalId, time.resolvedLocale, at)
+
+  action submitTemplateDelete(templateId: string)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    inlineError = ""
+    send templateDeleted = removeBlockTemplateItem(templateId, time.resolvedLocale, at)
+
   action addTemplateBlock(modeId: string, title: string, category: string, startText: string, endText: string, goalId: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
@@ -438,6 +460,15 @@ component KaizenFlow
   action afterModeEdited
     handleInlineReply(modeEdited)
 
+  action afterTemplateCreated
+    handleInlineReply(templateCreated)
+
+  action afterTemplateEdited
+    handleSheetReply(templateEdited)
+
+  action afterTemplateDeleted
+    handleInlineReply(templateDeleted)
+
   action afterModeBlockAdded
     handleInlineReply(modeBlockAdded)
 
@@ -563,7 +594,10 @@ component KaizenFlow
               else if e.name == "kaizen"
                 KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"
-                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
+                ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddTemplate=submitTemplateCreate, onDeleteTemplate=submitTemplateDelete, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
+              else if e.name == "editTemplate"
+                for tpl in modesView.templates.filter(x => x.id == e.params.id) key=tpl.id
+                  EditBlockTemplateSheet(route=e.id, template=tpl, areas=modesView.areas, goals=modesView.goals, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitTemplateEdit, onCancel=back)
               else if e.name == "addMode"
                 AddModeSheet(route=e.id, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitModeCreate, onCancel=back)
               else if e.name == "editHabit"
