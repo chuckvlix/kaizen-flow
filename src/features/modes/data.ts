@@ -19,7 +19,7 @@ import {
   updateBlockTemplate,
   updateDayMode,
   updateHabit,
-  updateModeBlock,
+  updateModeBlockTime,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
@@ -29,7 +29,6 @@ import {
   formatOverlapMessage,
   formatWeekdaysLabel,
   isSpanishLocale,
-  normalizeCategory,
   parseTimeText,
 } from '../shared/format.ts';
 
@@ -313,18 +312,18 @@ export const modesSources: Pick<
   },
 
   createModeBlock: async (
-    [modeId, title, rawCategory, startText, endText, goalId, locale, nowMs],
+    [modeId, templateId, startText, endText, locale, nowMs],
     store,
     storage,
   ) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
+    const cleanTemplateId = templateId.trim();
+    if (!cleanTemplateId) {
       return {
         ok: false,
-        error: es ? 'Ingrese un título para el bloque plantilla.' : 'Enter a template block title.',
+        error: es ? 'Seleccione una actividad del catálogo.' : 'Choose an activity from the catalog.',
       };
     }
     const startMinute = parseTimeText(startText);
@@ -347,11 +346,12 @@ export const modesSources: Pick<
           db,
           {
             modeId,
-            title: cleanTitle,
-            category: normalizeCategory(rawCategory),
+            templateId: cleanTemplateId,
+            title: '',
+            category: 'custom',
             startMinute,
             endMinute,
-            goalId: goalId.trim() || null,
+            goalId: null,
           },
           nowMs,
           undefined,
@@ -379,19 +379,12 @@ export const modesSources: Pick<
   },
 
   editModeBlock: async (
-    [modeBlockId, title, rawCategory, startText, endText, goalId, locale, nowMs],
+    [modeBlockId, startText, endText, locale, nowMs],
     store,
     storage,
   ) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      return {
-        ok: false,
-        error: es ? 'Ingrese un título para el bloque plantilla.' : 'Enter a template block title.',
-      };
-    }
     const startMinute = parseTimeText(startText);
     const endMinute = parseTimeText(endText);
     if (startMinute === null || endMinute === null) {
@@ -408,18 +401,7 @@ export const modesSources: Pick<
     }
     try {
       await useDb(storage, (db) =>
-        updateModeBlock(
-          db,
-          modeBlockId,
-          {
-            title: cleanTitle,
-            category: normalizeCategory(rawCategory),
-            startMinute,
-            endMinute,
-            goalId: goalId.trim() || null,
-          },
-          nowMs,
-        ),
+        updateModeBlockTime(db, modeBlockId, startMinute, endMinute, nowMs),
       );
       return { ok: true, error: '' };
     } catch (err) {

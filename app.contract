@@ -321,23 +321,23 @@ component KaizenFlow
     inlineError = ""
     send templateDeleted = removeBlockTemplateItem(templateId, time.resolvedLocale, at)
 
-  action addTemplateBlock(modeId: string, title: string, category: string, startText: string, endText: string, goalId: string)
+  action addTemplateBlock(modeId: string, templateId: string, startText: string, endText: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
-    send modeBlockAdded = createModeBlock(modeId, title, category, startText, endText, goalId, time.resolvedLocale, at)
+    send modeBlockAdded = createModeBlock(modeId, templateId, startText, endText, time.resolvedLocale, at)
 
-  action submitTemplateBlockEdit(modeBlockId: string, title: string, category: string, startText: string, endText: string, goalId: string)
+  action submitTemplateBlockEdit(modeBlockId: string, startText: string, endText: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send modeBlockEdited = editModeBlock(modeBlockId, title, category, startText, endText, goalId, time.resolvedLocale, at)
+    send modeBlockEdited = editModeBlock(modeBlockId, startText, endText, time.resolvedLocale, at)
 
-  action submitTemplateBlockDrag(modeBlockId: string, title: string, category: string, startText: string, endText: string, goalId: string)
+  action submitTemplateBlockDrag(modeBlockId: string, startText: string, endText: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
-    send modeBlockDragged = editModeBlock(modeBlockId, title, category, startText, endText, goalId, time.resolvedLocale, at)
+    send modeBlockDragged = editModeBlock(modeBlockId, startText, endText, time.resolvedLocale, at)
 
   action removeTemplateBlock(modeBlockId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -605,11 +605,11 @@ component KaizenFlow
                   EditHabitSheet(route=e.id, habit=h, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitHabitEdit, onCancel=back)
               else if e.name == "modeDetail"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
-                  ModeDetailScreen(route=e.id, mode=m, goals=modesView.goals, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onDragTemplateBlock=submitTemplateBlockDrag, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
+                  ModeDetailScreen(route=e.id, mode=m, templates=modesView.templates, busy=anyInlineBusy, errorText=inlineError, onSaveMode=saveModeSettings, onAddTemplateBlock=addTemplateBlock, onDragTemplateBlock=submitTemplateBlockDrag, onRemoveTemplateBlock=removeTemplateBlock, onBack=back)
               else if e.name == "editModeBlock"
                 for m in modesView.modes.filter(x => x.id == e.params.id) key=m.id
                   for b in m.blocks.filter(x => x.id == e.params.blockId) key=b.id
-                    EditModeBlockSheet(route=e.id, block=b, goals=modesView.goals, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitTemplateBlockEdit, onCancel=back)
+                    EditModeBlockSheet(route=e.id, block=b, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitTemplateBlockEdit, onCancel=back)
               else if e.name == "settings"
                 SettingsScreen(route=e.id, scrollId=`content-${e.id}`, account=accountView, schemeChoice=schemeChoice, isEs=isEs, syncBusy=anySyncBusy, syncError=syncError, onPickTheme=pickTheme, onPickLanguage=pickLanguage, onSyncNow=triggerSyncNow, onSignOut=triggerSignOut)
       nav inert=(not accountView.signedIn)

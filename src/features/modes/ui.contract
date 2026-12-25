@@ -342,7 +342,7 @@ component ModeDetailScreen
   props
     route: number
     mode: ModeConfigItem
-    goals: GoalOption[]
+    templates: BlockTemplateItem[]
     busy: bool
     errorText: string
     onSaveMode: action
@@ -360,11 +360,10 @@ component ModeDetailScreen
   state fri = mode.fri
   state sat = mode.sat
 
-  state blockTitle = ""
-  state blockCategory = "study"
+  state selectedTemplateId = ""
   state blockStart = "09:00"
   state blockEnd = "10:00"
-  state blockGoalId = ""
+  derive effectiveTemplateId = (selectedTemplateId != "" ? selectedTemplateId : match templates.at(0) { case some(x) => x.id, case none => "" })
 
   state dragBlockId = ""
   state dragKind = ""
@@ -399,20 +398,15 @@ component ModeDetailScreen
   action saveSettings
     onSaveMode(mode.id, name, shutdownText, weekdaysCsv)
 
-  action editBlockTitle(v: string)
-    blockTitle = v
-  action pickBlockCategory(v: string)
-    blockCategory = v
+  action pickTemplate(v: string)
+    selectedTemplateId = v
   action editBlockStart(v: string)
     blockStart = v
   action editBlockEnd(v: string)
     blockEnd = v
-  action pickBlockGoal(v: string)
-    blockGoalId = v
   action submitBlock
-    if blockTitle.trim() != ""
-      onAddTemplateBlock(mode.id, blockTitle, blockCategory, blockStart, blockEnd, blockGoalId)
-      blockTitle = ""
+    if effectiveTemplateId != ""
+      onAddTemplateBlock(mode.id, effectiveTemplateId, blockStart, blockEnd)
 
   action beginMove(blockId: string, startMin: number, endMin: number, e: PointerEvent)
     if e.isPrimary and (e.button == 0 or e.button == -1)
@@ -479,7 +473,7 @@ component ModeDetailScreen
       if nextS != origS or nextE != origE
         match mode.blocks.filter(x => x.id == bid).at(0)
           case some(b)
-            onDragTemplateBlock(b.id, b.title, b.category, tlFormatMin(nextS), tlFormatMin(nextE), b.goalId)
+            onDragTemplateBlock(b.id, tlFormatMin(nextS), tlFormatMin(nextE))
           case none
             dragKind = ""
 
@@ -549,41 +543,37 @@ component ModeDetailScreen
             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
               text t("modeDetail.templateBlocks") role="heading" aria-level=3 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.0625rem"
               text (mode.blocks.length == 1 ? t("today.blockCountOne", count=mode.blocks.length) : t("today.blockCountMany", count=mode.blocks.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+
+            column gap=8 padding-bottom=12 border-bottom-width=1 border-bottom-style="solid" border-bottom-color="border.subtle" testId="add-template-block-section"
+              text t("modeDetail.addTemplateBlock") font-size="0.875rem" font-weight=600 color="text.primary"
+              if templates.length == 0
+                text t("modeDetail.noTemplatesHint") font-size="0.8125rem" color="text.secondary"
+              else
+                row flex-wrap="wrap" gap=8 align-items="center"
+                  select value=effectiveTemplateId change=pickTemplate aria-label=t("modeDetail.tmplSelectAria") testId="tmpl-preset-select"
+                    for tpl in templates key=tpl.id
+                      option `${tpl.title} · ${tpl.isRest ? t("cat.rest") : tpl.areaName}` value=tpl.id
+                  TimeSelect(value=blockStart, allowEndOfDay=false, ariaLabel=t("modeDetail.tmplStartAria"), testIdPrefix="tmpl-start", onChange=editBlockStart)
+                  TimeSelect(value=blockEnd, allowEndOfDay=true, ariaLabel=t("modeDetail.tmplEndAria"), testIdPrefix="tmpl-end", onChange=editBlockEnd)
+                  button press=submitBlock disabled=(busy or effectiveTemplateId == "") appearance="none" background-color=(effectiveTemplateId == "" ? "surface.subtle" : "action.primary") color=(effectiveTemplateId == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="tmpl-add-btn"
+                    text t("modeDetail.addBlockBtn") font-size="0.875rem" font-weight=500
+              if errorText != ""
+                text errorText font-size="0.8125rem" color="signal.red" testId="mode-blocks-error"
+
             if mode.blocks.length == 0
               text t("modeDetail.emptyTemplates") font-size="0.875rem" color="text.secondary"
             else
-              column gap=8
+              column gap=8 testId="template-blocks-list"
                 for b in mode.blocks key=b.id
                   row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle"
                     column flex="1 1 10rem" min-width=0 gap=4
                       text b.title font-size="0.875rem" font-weight=600 color="text.primary"
-                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.categoryLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.categoryLabel}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                      text (b.goalTitle != "" ? `${b.timeRange} · ${b.areaLabel} · ${b.goalTitle}` : `${b.timeRange} · ${b.areaLabel}`) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                     link href=path("editModeBlock", mode.id, b.id) aria-label=t("modeDetail.editBlockAria", title=b.title) testId=`edit-mode-block-${b.id}`
                       row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
                         image "symbol:pencil" color="text.primary"
                     button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=b.title)
                       image "symbol:delete"
-
-            column gap=8 padding-top=8 border-top-width=1 border-top-style="solid" border-top-color="border.subtle"
-              text t("modeDetail.addTemplateBlock") font-size="0.875rem" font-weight=600 color="text.primary"
-              input value=blockTitle input=editBlockTitle placeholder=t("modeDetail.tmplTitlePlaceholder") aria-label=t("modeDetail.tmplTitleAria") testId="tmpl-title-input"
-              row flex-wrap="wrap" gap=8 align-items="center"
-                select value=blockCategory change=pickBlockCategory aria-label=t("modeDetail.tmplCategoryAria") testId="tmpl-category-select"
-                  option t("cat.deep_work") value="deep_work"
-                  option t("cat.study") value="study"
-                  option t("cat.exercise") value="exercise"
-                  option t("cat.rest") value="rest"
-                  option t("cat.custom") value="custom"
-                select value=blockGoalId change=pickBlockGoal aria-label=t("modeDetail.tmplGoalAria") testId="tmpl-goal-select"
-                  option t("modeDetail.noLinkedGoal") value=""
-                  for g in goals key=g.id
-                    option g.title value=g.id
-                TimeSelect(value=blockStart, allowEndOfDay=false, ariaLabel=t("modeDetail.tmplStartAria"), testIdPrefix="tmpl-start", onChange=editBlockStart)
-                TimeSelect(value=blockEnd, allowEndOfDay=true, ariaLabel=t("modeDetail.tmplEndAria"), testIdPrefix="tmpl-end", onChange=editBlockEnd)
-                button press=submitBlock disabled=(busy or blockTitle.trim() == "") appearance="none" background-color=(blockTitle.trim() == "" ? "surface.subtle" : "action.primary") color=(blockTitle.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="tmpl-add-btn"
-                  text t("modeDetail.addBlockBtn") font-size="0.875rem" font-weight=500
-              if errorText != ""
-                text errorText font-size="0.8125rem" color="signal.red"
 
 component AddModeSheet
   props
@@ -627,30 +617,20 @@ component EditModeBlockSheet
   props
     route: number
     block: ModeBlockItem
-    goals: GoalOption[]
     busy: bool
     errorText: string
     onSubmitSave: action
     onCancel: action
-  state title = block.title
-  state category = block.category
-  state goalId = block.goalId
   state startText = block.startText
   state endText = block.endText
-  derive invalid = busy or title.trim() == "" or startText.trim() == "" or endText.trim() == ""
-  action editTitle(v: string)
-    title = v
-  action pickCategory(v: string)
-    category = v
-  action pickGoal(v: string)
-    goalId = v
+  derive invalid = busy or startText.trim() == "" or endText.trim() == ""
   action editStart(v: string)
     startText = v
   action editEnd(v: string)
     endText = v
   action save
     if not invalid
-      onSubmitSave(block.id, title, category, startText, endText, goalId)
+      onSubmitSave(block.id, startText, endText)
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`edit-tmpl-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -661,22 +641,18 @@ component EditModeBlockSheet
           image "symbol:checkmark" color=(invalid ? "text.secondary" : "ink.on-action")
       list id=`edit-tmpl-${route}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
-          row
-            input value=title input=editTitle submit=save placeholder=t("modeDetail.tmplTitlePlaceholder") aria-label=t("modeDetail.tmplTitleAria") autofocus=true flex=1 min-width=0 testId="edit-tmpl-title"
           row align-items="center" justify-content="space-between" gap=8
-            text t("modeDetail.tmplCategoryLabel")
-            select value=category change=pickCategory aria-label=t("modeDetail.tmplCategoryAria") testId="edit-tmpl-category"
-              option t("cat.deep_work") value="deep_work"
-              option t("cat.study") value="study"
-              option t("cat.exercise") value="exercise"
-              option t("cat.rest") value="rest"
-              option t("cat.custom") value="custom"
+            text t("modeDetail.blockLabel")
+            text block.title font-weight=600 color="text.primary"
           row align-items="center" justify-content="space-between" gap=8
-            text t("modeDetail.tmplGoalLabel")
-            select value=goalId change=pickGoal aria-label=t("modeDetail.tmplGoalAria") testId="edit-tmpl-goal"
-              option t("modeDetail.noLinkedGoal") value=""
-              for g in goals key=g.id
-                option g.title value=g.id
+            text t("modeDetail.areaLabel")
+            text block.areaLabel color="text.secondary"
+          if block.goalTitle != ""
+            row align-items="center" justify-content="space-between" gap=8
+              text t("modeDetail.tmplGoalLabel")
+              text block.goalTitle color="text.secondary"
+          footer
+            text t("modeDetail.editBlockCatalogHint")
         section
           row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
             text t("block.startLabel")
