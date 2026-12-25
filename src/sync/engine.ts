@@ -379,7 +379,12 @@ export async function prepareLocalOwner(db: DbAdapter, userId: string): Promise<
   await db.transaction(claimCommands);
 }
 
-/** Push all locally pending rows (including soft-delete tombstones) in FK order. */
+/**
+ * Push all locally pending rows in 2 FK-safe passes:
+ * 1) Active rows (`deleted_at IS NULL`) in forward FK order.
+ * 2) Soft-delete tombstones (`deleted_at IS NOT NULL`) in reverse FK order so child
+ *    tombstones reach Postgres before parent soft-delete guard triggers run.
+ */
 export async function pushPendingChanges(
   db: DbAdapter,
   remote: RemoteSyncClient,
@@ -387,23 +392,32 @@ export async function pushPendingChanges(
 ): Promise<number> {
   let pushed = 0;
 
-  for (const table of SYNC_TABLES) {
+  const pushPass = async (table: SyncTable, deletedOnly: boolean) => {
     const cols = TABLE_SPECS[table].sqliteColumns.join(', ');
+    const deletedFilter = deletedOnly ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL';
     const res = await db.query(
-      `SELECT ${cols} FROM ${table} WHERE sync_state = 'pending' ORDER BY updated_at ASC`,
+      `SELECT ${cols} FROM ${table} WHERE sync_state = 'pending' AND ${deletedFilter} ORDER BY updated_at ASC`,
     );
-    if (res.rows.length === 0) continue;
+    if (res.rows.length === 0) return;
 
     const remoteRows = res.rows.map((row) => sqliteRowToRemote(table, row, userId));
     await remote.upsert(table, remoteRows);
 
     // Only mark synced when updated_at still matches what we pushed (guards concurrent edits).
+    const updatedAtIndex = TABLE_SPECS[table].sqliteColumns.indexOf('updated_at');
     const markCommands: SQLCommand[] = res.rows.map((row) => ({
       sql: `UPDATE ${table} SET sync_state = 'synced' WHERE id = ? AND updated_at = ?`,
-      params: [asString(row[0]), asNumber(row[TABLE_SPECS[table].sqliteColumns.indexOf('updated_at')])],
+      params: [asString(row[0]), asNumber(row[updatedAtIndex])],
     }));
     await db.transaction(markCommands);
     pushed += remoteRows.length;
+  };
+
+  for (const table of SYNC_TABLES) {
+    await pushPass(table, false);
+  }
+  for (const table of [...SYNC_TABLES].reverse()) {
+    await pushPass(table, true);
   }
 
   return pushed;

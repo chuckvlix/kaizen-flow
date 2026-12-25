@@ -19,6 +19,7 @@ import {
   createGoalArea,
   createHabit,
   deleteBlockTemplate,
+  deleteDayMode,
   deleteGoalArea,
   deleteGoalMilestone,
   deleteModeBlock,
@@ -26,6 +27,7 @@ import {
   getKaizenReview,
   getOrCreateDaySchedule,
   getWeeklyOverview,
+  LastModeError,
   listAllModeBlocks,
   listBlockTemplates,
   listDayModes,
@@ -177,13 +179,20 @@ describe('SQLite schema, seeding & repository operations', () => {
       const modeId = wednesday.instance.mode_id!;
       const templateBefore = await listModeBlocks(adapter, modeId);
 
-      // Mark first block done and second block moved to tomorrow
+      // Mark first block done and second block moved to tomorrow (assigning goals explicitly in Today).
+      const goalsList = await listGoals(adapter);
+      const mvpGoalRow = goalsList.find((g) => g.title === 'Ship Core Product MVP')!;
+      const readingGoalRow = goalsList.find((g) => g.title === 'Technical Reading')!;
       const deepWork = wednesday.blocks.find((b) => b.category === 'deep_work')!;
       const exercise = wednesday.blocks.find((b) => b.category === 'exercise')!;
       const study = wednesday.blocks.find((b) => b.category === 'study')!;
 
-      await updateBlockStatus(adapter, deepWork.id, 'done', null, null, '', 3000);
-      await updateBlockStatus(adapter, study.id, 'partial', 35, 'low_energy', 'Tired', 3100);
+      expect(deepWork.goal_id).toBeNull();
+      expect(exercise.goal_id).toBeNull();
+      expect(study.goal_id).toBeNull();
+
+      await updateBlockStatus(adapter, deepWork.id, 'done', null, null, '', 3000, mvpGoalRow.id);
+      await updateBlockStatus(adapter, study.id, 'partial', 35, 'low_energy', 'Tired', 3100, readingGoalRow.id);
       const movedTarget = await moveBlockToDate(
         adapter,
         exercise.id,
@@ -217,7 +226,7 @@ describe('SQLite schema, seeding & repository operations', () => {
           category: 'deep_work',
           startMinute: 20 * 60,
           endMinute: 20 * 60 + 45,
-          goalId: deepWork.goal_id,
+          goalId: mvpGoalRow.id,
           isOvertime: true,
           frictionTag: 'urgent_deadline',
           frictionNote: 'Next-day launch',
@@ -818,9 +827,9 @@ describe('SQLite schema, seeding & repository operations', () => {
         ),
       ).rejects.toBeInstanceOf(BlockOverlapError);
 
-      // Reschedule colliding with Strength & Cardio (12:30–13:30) rejected.
-      const deepWork = wed.blocks.find((b) => b.title === 'Morning Deep Work')!;
-      const strength = wed.blocks.find((b) => b.title === 'Strength & Cardio')!;
+      // Reschedule colliding with Exercise (12:30–13:30) rejected.
+      const deepWork = wed.blocks.find((b) => b.title === 'Deep Work')!;
+      const strength = wed.blocks.find((b) => b.title === 'Exercise')!;
       await expect(
         rescheduleBlockTime(adapter, deepWork.id, 12 * 60, 13 * 60, null, '', 1500),
       ).rejects.toBeInstanceOf(BlockOverlapError);
@@ -926,8 +935,8 @@ describe('SQLite schema, seeding & repository operations', () => {
       const workday = modes.find((m) => m.name === 'Workday')!;
       const goals = await listGoals(adapter);
       const blocks = await listModeBlocks(adapter, workday.id);
-      const first = blocks.find((b) => b.title === 'Morning Deep Work')!; // 08:30–10:30
-      const second = blocks.find((b) => b.title === 'Strength & Cardio')!; // 12:30–13:30
+      const first = blocks.find((b) => b.title === 'Deep Work')!; // 08:30–10:30
+      const second = blocks.find((b) => b.title === 'Exercise')!; // 12:30–13:30
 
       // Rejects overlap with another block in same mode.
       await expect(
@@ -1139,6 +1148,84 @@ describe('SQLite schema, seeding & repository operations', () => {
       await deleteBlockTemplate(adapter, tpl.id, 1750);
       await deleteGoalArea(adapter, customArea.id, 1800);
       expect((await listBlockTemplates(adapter)).some((t) => t.id === tpl.id)).toBe(false);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('updateBlockStatus assigns, switches, and clears goal_id while preserving omitted goal_id', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const goals = await listGoals(adapter);
+      const mvp = goals.find((g) => g.title === 'Ship Core Product MVP')!;
+      const reading = goals.find((g) => g.title === 'Technical Reading')!;
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1100);
+      const learning = wed.blocks.find((b) => b.title === 'Learning')!;
+
+      expect(learning.goal_id).toBeNull();
+
+      // Assign reading goal.
+      await updateBlockStatus(adapter, learning.id, 'done', null, null, '', 1200, reading.id);
+      let overview = await getWeeklyOverview(adapter, '2026-12-14');
+      expect(overview.goals.find((g) => g.goal_id === reading.id)?.earned).toBe(60);
+
+      // Omitting goalId preserves the assigned goal.
+      await updateBlockStatus(adapter, learning.id, 'partial', 30, null, '', 1300);
+      overview = await getWeeklyOverview(adapter, '2026-12-14');
+      expect(overview.goals.find((g) => g.goal_id === reading.id)?.earned).toBe(30);
+
+      // Switch to MVP goal.
+      await updateBlockStatus(adapter, learning.id, 'done', null, null, '', 1400, mvp.id);
+      overview = await getWeeklyOverview(adapter, '2026-12-14');
+      expect(overview.goals.find((g) => g.goal_id === reading.id)?.earned).toBe(0);
+      expect(overview.goals.find((g) => g.goal_id === mvp.id)?.earned).toBe(60);
+
+      // Clear goal back to null (free activity).
+      await updateBlockStatus(adapter, learning.id, 'done', null, null, '', 1500, null);
+      overview = await getWeeklyOverview(adapter, '2026-12-14');
+      expect(overview.goals.find((g) => g.goal_id === mvp.id)?.earned).toBe(0);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('deleteDayMode cascades mode_blocks, promotes default, frees templates, preserves history, and blocks deleting last mode', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      // Materialize Wednesday using default Workday mode.
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1100);
+      const modesBefore = await listDayModes(adapter);
+      const workday = modesBefore.find((m) => m.name === 'Workday')!;
+      const weekend = modesBefore.find((m) => m.name === 'Weekend')!;
+      expect(workday.is_default).toBe(true);
+      const workdayBlockCount = (await listModeBlocks(adapter, workday.id)).length;
+      expect(workdayBlockCount).toBe(4);
+
+      // Deleting default Workday promotes Weekend, soft-deletes Workday mode_blocks, and frees its templates.
+      await deleteDayMode(adapter, workday.id, 1200);
+      const modesAfter = await listDayModes(adapter);
+      expect(modesAfter).toHaveLength(1);
+      expect(modesAfter[0].id).toBe(weekend.id);
+      expect(modesAfter[0].is_default).toBe(true);
+      expect(await listModeBlocks(adapter, workday.id)).toHaveLength(0);
+
+      // Historical Wednesday schedule and blocks stay intact.
+      const wedAfter = await getOrCreateDaySchedule(adapter, '2026-12-16', 1300);
+      expect(wedAfter.blocks).toHaveLength(wed.blocks.length);
+
+      // Templates formerly used only by Workday can now be deleted cleanly.
+      const templates = await listBlockTemplates(adapter);
+      const deepWorkTpl = templates.find((t) => t.title === 'Deep Work')!;
+      await deleteBlockTemplate(adapter, deepWorkTpl.id, 1400);
+      expect((await listBlockTemplates(adapter)).some((t) => t.id === deepWorkTpl.id)).toBe(false);
+
+      // Deleting the last remaining Day Mode fails with LastModeError.
+      await expect(deleteDayMode(adapter, weekend.id, 1500)).rejects.toBeInstanceOf(LastModeError);
     } finally {
       raw.close();
     }

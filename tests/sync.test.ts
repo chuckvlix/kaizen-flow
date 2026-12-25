@@ -25,6 +25,7 @@ import {
   createPostgrestSyncClient,
   getSyncMeta,
   getTableCursor,
+  pushPendingChanges,
   setTableCursors,
   syncWithCloud,
   tableCursorKey,
@@ -1428,6 +1429,67 @@ describe('Offline-first LWW sync engine', () => {
       expect(remote.tables.get('block_templates')!.has('srv-tpl')).toBe(true);
       const mbRes = await db.adapter.query(`SELECT template_id FROM mode_blocks WHERE id = 'mb-1'`);
       expect(String(mbRes.rows[0][0])).toBe('srv-tpl');
+    } finally {
+      db.raw.close();
+    }
+  });
+
+  test('pushPendingChanges pushes active rows forward then tombstones in reverse FK order', async () => {
+    const db = createMemoryDb();
+    try {
+      await migrateDb(db.adapter);
+      await ensureSeeded(db.adapter, 1000);
+      const modes = await listDayModes(db.adapter);
+      const workday = modes.find((m) => m.name === 'Workday')!;
+
+      // Mark everything synced first, then create an active insert + parent/child soft-deletes.
+      await db.adapter.transaction([
+        { sql: `UPDATE goal_areas SET sync_state = 'synced'` },
+        { sql: `UPDATE day_modes SET sync_state = 'synced'` },
+        { sql: `UPDATE goals SET sync_state = 'synced'` },
+        { sql: `UPDATE block_templates SET sync_state = 'synced'` },
+        { sql: `UPDATE mode_blocks SET sync_state = 'synced'` },
+        { sql: `UPDATE goal_milestones SET sync_state = 'synced'` },
+        { sql: `UPDATE habits SET sync_state = 'synced'` },
+      ]);
+
+      const tplRes = await db.adapter.query(
+        `SELECT template_id FROM mode_blocks WHERE mode_id = ? LIMIT 1`,
+        [workday.id],
+      );
+      const tplId = String(tplRes.rows[0][0]);
+      await db.adapter.transaction([
+        {
+          sql: `UPDATE mode_blocks SET deleted_at = 2000, updated_at = 2000, sync_state = 'pending' WHERE mode_id = ?`,
+          params: [workday.id],
+        },
+        {
+          sql: `UPDATE block_templates SET deleted_at = 2100, updated_at = 2100, sync_state = 'pending' WHERE id = ?`,
+          params: [tplId],
+        },
+        {
+          sql: `UPDATE goals SET updated_at = 2050, sync_state = 'pending' WHERE deleted_at IS NULL LIMIT 1`,
+        },
+      ]);
+
+      const ops: Array<{ table: SyncTable; deleted: boolean }> = [];
+      const spy: RemoteSyncClient = {
+        async upsert(table, rows) {
+          ops.push({ table, deleted: rows[0]?.deleted_at !== null && rows[0]?.deleted_at !== undefined });
+        },
+        async pull() {
+          return [];
+        },
+      };
+
+      const pushed = await pushPendingChanges(db.adapter, spy, 'user-1');
+      expect(pushed).toBeGreaterThan(0);
+      const activeIdx = ops.findIndex((o) => o.table === 'goals' && !o.deleted);
+      const mbDeleteIdx = ops.findIndex((o) => o.table === 'mode_blocks' && o.deleted);
+      const tplDeleteIdx = ops.findIndex((o) => o.table === 'block_templates' && o.deleted);
+      expect(activeIdx).toBeGreaterThanOrEqual(0);
+      expect(mbDeleteIdx).toBeGreaterThan(activeIdx);
+      expect(tplDeleteIdx).toBeGreaterThan(mbDeleteIdx);
     } finally {
       db.raw.close();
     }

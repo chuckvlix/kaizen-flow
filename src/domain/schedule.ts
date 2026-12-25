@@ -49,7 +49,7 @@ export function createDayInstance(
   };
 }
 
-/** Clone non-deleted template blocks from a DayMode into concrete planned DayBlocks. */
+/** Clone non-deleted template blocks from a DayMode into concrete planned DayBlocks (decoupled from goals by default). */
 export function materializeDayBlocks(
   modeBlocks: ModeBlock[],
   dateKey: string,
@@ -65,7 +65,7 @@ export function materializeDayBlocks(
       user_id: userId,
       date_key: dateKey,
       source_mode_block_id: mb.id,
-      goal_id: mb.goal_id,
+      goal_id: null,
       title: mb.title,
       category: mb.category,
       start_minute: mb.start_minute,

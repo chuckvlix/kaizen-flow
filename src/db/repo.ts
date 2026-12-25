@@ -1038,7 +1038,7 @@ export async function switchDayMode(
   await db.transaction(commands);
 }
 
-/** Update a scheduled block's manual status, actual minutes, and optional Kaizen friction tag. */
+/** Update a scheduled block's manual status, actual minutes, optional Kaizen friction tag, and optional goal assignment. */
 export async function updateBlockStatus(
   db: DbAdapter,
   blockId: string,
@@ -1047,6 +1047,7 @@ export async function updateBlockStatus(
   frictionTag: FrictionTag | null,
   frictionNote: string,
   nowMs: number,
+  goalId?: string | null,
 ): Promise<void> {
   const res = await db.query(
     `SELECT start_minute, end_minute FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -1068,13 +1069,20 @@ export async function updateBlockStatus(
         : 0;
 
   const movedToDateSql = status === 'moved' ? 'moved_to_date' : 'NULL';
+  const hasGoalUpdate = goalId !== undefined;
+  const sql = hasGoalUpdate
+    ? `UPDATE day_blocks
+       SET status = ?, actual_minutes = ?, goal_id = ?, moved_to_date = ${movedToDateSql}, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+       WHERE id = ?`
+    : `UPDATE day_blocks
+       SET status = ?, actual_minutes = ?, moved_to_date = ${movedToDateSql}, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
+       WHERE id = ?`;
+  const params: SQLValue[] = hasGoalUpdate
+    ? [status, resolvedActual, goalId, frictionTag, frictionNote, nowMs, blockId]
+    : [status, resolvedActual, frictionTag, frictionNote, nowMs, blockId];
+
   await db.transaction([
-    {
-      sql: `UPDATE day_blocks
-            SET status = ?, actual_minutes = ?, moved_to_date = ${movedToDateSql}, friction_tag = ?, friction_note = ?, updated_at = ?, sync_state = 'pending'
-            WHERE id = ?`,
-      params: [status, resolvedActual, frictionTag, frictionNote, nowMs, blockId],
-    },
+    { sql, params },
     MARK_GUEST_DIRTY_CMD,
   ]);
 }
@@ -1450,7 +1458,7 @@ export interface BlockTemplateInput {
   title: string;
   areaId: string;
   isRest: boolean;
-  goalId: string | null;
+  goalId?: string | null;
 }
 
 /** Create a reusable activity template in the global catalog. */
@@ -1986,6 +1994,61 @@ export async function updateDayMode(
     },
     MARK_GUEST_DIRTY_CMD,
   ]);
+}
+
+export class LastModeError extends Error {
+  constructor() {
+    super('Cannot delete the last remaining Day Mode.');
+    this.name = 'LastModeError';
+  }
+}
+
+/**
+ * Soft-delete a Day Mode and all of its active `mode_blocks` (freeing catalog activities).
+ * Promotes the next active mode if the deleted mode was default, keeps historical
+ * `day_instances`/`day_blocks` intact, and refuses deleting the last remaining mode.
+ */
+export async function deleteDayMode(
+  db: DbAdapter,
+  modeId: string,
+  nowMs: number,
+): Promise<void> {
+  const modes = await listDayModes(db);
+  const target = modes.find((m) => m.id === modeId);
+  if (!target) {
+    throw new Error(`DayMode not found: "${modeId}"`);
+  }
+  if (modes.length <= 1) {
+    throw new LastModeError();
+  }
+
+  const commands: SQLCommand[] = [
+    {
+      sql: `UPDATE mode_blocks
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE mode_id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, modeId],
+    },
+    {
+      sql: `UPDATE day_modes
+            SET deleted_at = ?, is_default = 0, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, modeId],
+    },
+  ];
+
+  if (target.is_default) {
+    const replacement = modes.find((m) => m.id !== modeId)!;
+    commands.push({
+      sql: `UPDATE day_modes
+            SET is_default = 1, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, replacement.id],
+    });
+  }
+
+  commands.push(MARK_GUEST_DIRTY_CMD);
+  await db.transaction(commands);
 }
 
 export interface ModeBlockInput {

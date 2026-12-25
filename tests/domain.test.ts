@@ -127,7 +127,7 @@ describe('schedule materialization & flexible instances', () => {
     const workdayBlocks = seed.modeBlocks.filter((b) => b.mode_id === seed.dayModes[0].id);
     const todayBlocks = materializeDayBlocks(workdayBlocks, '2026-12-16', 2000, nextId);
 
-    const exerciseBlock = todayBlocks.find((b) => b.category === 'exercise')!;
+    const exerciseBlock = { ...todayBlocks.find((b) => b.category === 'exercise')!, goal_id: seed.goals[2].id };
     const { updatedSource, createdTarget } = planMoveBlockToDate(
       exerciseBlock,
       '2026-12-17',
@@ -146,6 +146,17 @@ describe('schedule materialization & flexible instances', () => {
     expect(createdTarget.goal_id).toBe(exerciseBlock.goal_id);
     expect(blockDurationMinutes(createdTarget.start_minute, createdTarget.end_minute)).toBe(60);
     expect(seed.modeBlocks).toHaveLength(templateCount);
+  });
+
+  test('materializeDayBlocks always sets goal_id to null even when a legacy mode block has a goal_id', () => {
+    const nextId = seqId();
+    const seed = buildStarterSeed(1000, nextId);
+    const legacyModeBlocks = seed.modeBlocks
+      .filter((b) => b.mode_id === seed.dayModes[0].id)
+      .map((b, i) => (i === 0 ? { ...b, goal_id: seed.goals[0].id } : b));
+
+    const materialized = materializeDayBlocks(legacyModeBlocks, '2026-12-16', 2000, nextId);
+    expect(materialized.every((b) => b.goal_id === null)).toBe(true);
   });
 });
 
