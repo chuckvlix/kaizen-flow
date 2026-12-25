@@ -1,6 +1,7 @@
 import {
   DEFAULT_GOAL_AREA_KEYS,
   DEFAULT_GOAL_AREA_LABELS,
+  type BlockTemplate,
   type DayMode,
   type Goal,
   type GoalAreaRecord,
@@ -12,6 +13,7 @@ import {
 
 export interface StarterSeed {
   goalAreas: GoalAreaRecord[];
+  blockTemplates: BlockTemplate[];
   dayModes: DayMode[];
   modeBlocks: ModeBlock[];
   goals: Goal[];
@@ -46,11 +48,99 @@ export function buildStarterSeed(
   const workAreaId = goalAreas[0].id;
   const studyAreaId = goalAreas[1].id;
   const exerciseAreaId = goalAreas[2].id;
+  const personalAreaId = goalAreas[3].id;
   const workdayId = nextId();
   const weekendId = nextId();
   const milestoneGoalId = nextId();
   const readingGoalId = nextId();
   const exerciseGoalId = nextId();
+
+  const blockTemplates: BlockTemplate[] = [
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Morning Deep Work',
+      area_id: workAreaId,
+      is_rest: false,
+      goal_id: milestoneGoalId,
+      sort_order: 0,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Strength & Cardio',
+      area_id: exerciseAreaId,
+      is_rest: false,
+      goal_id: exerciseGoalId,
+      sort_order: 1,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Focused Study / Reading',
+      area_id: studyAreaId,
+      is_rest: false,
+      goal_id: readingGoalId,
+      sort_order: 2,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Evening Wind-down',
+      area_id: personalAreaId,
+      is_rest: true,
+      goal_id: null,
+      sort_order: 3,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Morning Mobility & Walk',
+      area_id: exerciseAreaId,
+      is_rest: false,
+      goal_id: exerciseGoalId,
+      sort_order: 4,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Deep Reading Session',
+      area_id: studyAreaId,
+      is_rest: false,
+      goal_id: readingGoalId,
+      sort_order: 5,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+    {
+      id: nextId(),
+      user_id: userId,
+      title: 'Weekly Recovery & Reset',
+      area_id: personalAreaId,
+      is_rest: true,
+      goal_id: null,
+      sort_order: 6,
+      updated_at: nowMs,
+      deleted_at: null,
+      sync_state: 'pending',
+    },
+  ];
 
   const dayModes: DayMode[] = [
     {
@@ -84,6 +174,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: workdayId,
+      template_id: blockTemplates[0].id,
       title: 'Morning Deep Work',
       category: 'deep_work',
       start_minute: 8 * 60 + 30,
@@ -98,6 +189,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: workdayId,
+      template_id: blockTemplates[1].id,
       title: 'Strength & Cardio',
       category: 'exercise',
       start_minute: 12 * 60 + 30,
@@ -112,6 +204,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: workdayId,
+      template_id: blockTemplates[2].id,
       title: 'Focused Study / Reading',
       category: 'study',
       start_minute: 16 * 60,
@@ -126,6 +219,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: workdayId,
+      template_id: blockTemplates[3].id,
       title: 'Evening Wind-down',
       category: 'rest',
       start_minute: 19 * 60,
@@ -140,6 +234,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: weekendId,
+      template_id: blockTemplates[4].id,
       title: 'Morning Mobility & Walk',
       category: 'exercise',
       start_minute: 10 * 60,
@@ -154,6 +249,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: weekendId,
+      template_id: blockTemplates[5].id,
       title: 'Deep Reading Session',
       category: 'study',
       start_minute: 11 * 60 + 30,
@@ -168,6 +264,7 @@ export function buildStarterSeed(
       id: nextId(),
       user_id: userId,
       mode_id: weekendId,
+      template_id: blockTemplates[6].id,
       title: 'Weekly Recovery & Reset',
       category: 'rest',
       start_minute: 18 * 60,
@@ -300,5 +397,5 @@ export function buildStarterSeed(
     },
   ];
 
-  return { goalAreas, dayModes, modeBlocks, goals, goalMilestones, habits };
+  return { goalAreas, blockTemplates, dayModes, modeBlocks, goals, goalMilestones, habits };
 }

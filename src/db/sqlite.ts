@@ -1,6 +1,6 @@
 import type { Database, SQLCommand, SQLExecution, SQLRows, SQLValue, Storage } from '../../app.contract.d.ts';
 import { DEFAULT_GOAL_AREA_KEYS, DEFAULT_GOAL_AREA_LABELS } from '../domain/types.ts';
-import { SCHEMA_STATEMENTS, SCHEMA_STATEMENTS_V2, SCHEMA_VERSION } from './schema.ts';
+import { SCHEMA_STATEMENTS, SCHEMA_STATEMENTS_V2, SCHEMA_STATEMENTS_V3, SCHEMA_VERSION } from './schema.ts';
 
 export const DB_PATH = 'app:/data/kaizen.db';
 export const sqliteGrants = `sqlite.open ${DB_PATH}`;
@@ -146,9 +146,148 @@ export async function migrateDb(db: DbAdapter): Promise<void> {
     await db.transaction(v2Commands);
 
     const backfillCommands = await buildV2BackfillCommands(db);
+    backfillCommands.push({ sql: 'PRAGMA user_version = 2' });
+    await db.transaction(backfillCommands);
+  }
+
+  if (currentVersion < 3) {
+    const v3Commands: SQLCommand[] = SCHEMA_STATEMENTS_V3.map((sql) => ({ sql }));
+    const mbCols = await getTableColumns(db, 'mode_blocks');
+    if (!mbCols.has('template_id')) {
+      v3Commands.push({ sql: 'ALTER TABLE mode_blocks ADD COLUMN template_id TEXT NULL' });
+    }
+    v3Commands.push({
+      sql: 'CREATE INDEX IF NOT EXISTS idx_mode_blocks_template ON mode_blocks(template_id)',
+    });
+    await db.transaction(v3Commands);
+
+    const backfillCommands = await buildV3BackfillCommands(db);
     backfillCommands.push({ sql: `PRAGMA user_version = ${SCHEMA_VERSION}` });
     await db.transaction(backfillCommands);
   }
+}
+
+/** Backfill v3 block_templates catalog rows and mode_blocks.template_id for existing v2 databases. */
+async function buildV3BackfillCommands(db: DbAdapter): Promise<SQLCommand[]> {
+  const commands: SQLCommand[] = [];
+  const mbRes = await db.query(
+    `SELECT id, user_id, title, category, goal_id, sort_order, updated_at
+     FROM mode_blocks WHERE deleted_at IS NULL AND (template_id IS NULL OR template_id = '')
+     ORDER BY sort_order ASC, updated_at ASC`,
+  );
+  if (mbRes.rows.length === 0) {
+    return commands;
+  }
+
+  const [areasRes, goalsRes, templatesRes] = await Promise.all([
+    db.query(`SELECT id, user_id, name, sort_order FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC`),
+    db.query(`SELECT id, area_id FROM goals WHERE deleted_at IS NULL`),
+    db.query(`SELECT id, user_id, title, area_id, is_rest, goal_id, sort_order FROM block_templates WHERE deleted_at IS NULL ORDER BY sort_order ASC`),
+  ]);
+
+  const areaByUserAndName = new Map<string, string>();
+  const firstAreaByUser = new Map<string, string>();
+  const maxAreaSortByUser = new Map<string, number>();
+
+  for (const row of areasRes.rows) {
+    const id = asString(row[0]);
+    const userKey = asNullableString(row[1]) ?? '';
+    const name = asString(row[2]);
+    const sortOrder = asNumber(row[3], 0);
+    areaByUserAndName.set(`${userKey}\0${name.trim().toLowerCase()}`, id);
+    if (!firstAreaByUser.has(userKey)) firstAreaByUser.set(userKey, id);
+    maxAreaSortByUser.set(userKey, Math.max(maxAreaSortByUser.get(userKey) ?? -1, sortOrder));
+  }
+
+  const goalAreaById = new Map<string, string>();
+  for (const row of goalsRes.rows) {
+    goalAreaById.set(asString(row[0]), asString(row[1]));
+  }
+
+  const tplByKey = new Map<string, string>();
+  const maxTplSortByUser = new Map<string, number>();
+  for (const row of templatesRes.rows) {
+    const id = asString(row[0]);
+    const userKey = asNullableString(row[1]) ?? '';
+    const title = asString(row[2]).trim().toLowerCase();
+    const areaId = asString(row[3]);
+    const isRest = asBool(row[4]) ? 1 : 0;
+    const goalId = asNullableString(row[5]) ?? '';
+    const sortOrder = asNumber(row[6], 0);
+    tplByKey.set(`${userKey}\0${title}\0${areaId}\0${isRest}\0${goalId}`, id);
+    maxTplSortByUser.set(userKey, Math.max(maxTplSortByUser.get(userKey) ?? -1, sortOrder));
+  }
+
+  const ensuredAreasUsers = new Set<string>();
+  const nowMs = Date.now();
+  const ensureStarterAreas = (userId: string | null) => {
+    const userKey = userId ?? '';
+    if (ensuredAreasUsers.has(userKey)) return;
+    ensuredAreasUsers.add(userKey);
+    DEFAULT_GOAL_AREA_KEYS.forEach((key, idx) => {
+      const label = DEFAULT_GOAL_AREA_LABELS[key];
+      const mapKey = `${userKey}\0${label.toLowerCase()}`;
+      if (areaByUserAndName.has(mapKey)) return;
+      const newId = crypto.randomUUID();
+      areaByUserAndName.set(mapKey, newId);
+      if (!firstAreaByUser.has(userKey)) firstAreaByUser.set(userKey, newId);
+      maxAreaSortByUser.set(userKey, Math.max(maxAreaSortByUser.get(userKey) ?? -1, idx));
+      commands.push({
+        sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+              VALUES (?, ?, ?, ?, ?, NULL, 'pending')`,
+        params: [newId, userId, label, idx, nowMs],
+      });
+    });
+  };
+
+  for (const row of mbRes.rows) {
+    const mbId = asString(row[0]);
+    const userId = asNullableString(row[1]);
+    const userKey = userId ?? '';
+    const title = asString(row[2]).trim() || 'Activity';
+    const category = asString(row[3], 'custom');
+    const goalId = asNullableString(row[4]);
+    const updatedAt = asNumber(row[6], nowMs);
+    const isRest = category === 'rest' ? 1 : 0;
+
+    let areaId = goalId ? goalAreaById.get(goalId) : undefined;
+    if (!areaId) {
+      const targetName =
+        category === 'deep_work'
+          ? 'work'
+          : category === 'study'
+            ? 'study'
+            : category === 'exercise'
+              ? 'exercise'
+              : 'personal';
+      areaId = areaByUserAndName.get(`${userKey}\0${targetName}`) ?? firstAreaByUser.get(userKey);
+      if (!areaId) {
+        ensureStarterAreas(userId);
+        areaId = areaByUserAndName.get(`${userKey}\0${targetName}`) ?? firstAreaByUser.get(userKey)!;
+      }
+    }
+
+    const dedupeKey = `${userKey}\0${title.toLowerCase()}\0${areaId}\0${isRest}\0${goalId ?? ''}`;
+    let templateId = tplByKey.get(dedupeKey);
+    if (!templateId) {
+      templateId = crypto.randomUUID();
+      const nextSort = (maxTplSortByUser.get(userKey) ?? -1) + 1;
+      maxTplSortByUser.set(userKey, nextSort);
+      tplByKey.set(dedupeKey, templateId);
+      commands.push({
+        sql: `INSERT INTO block_templates (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+        params: [templateId, userId, title, areaId, isRest, goalId, nextSort, updatedAt],
+      });
+    }
+
+    commands.push({
+      sql: `UPDATE mode_blocks SET template_id = ? WHERE id = ?`,
+      params: [templateId, mbId],
+    });
+  }
+
+  return commands;
 }
 
 /**

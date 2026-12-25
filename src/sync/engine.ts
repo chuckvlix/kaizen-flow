@@ -182,6 +182,7 @@ interface SeedRowIds {
   goal_areas?: string[];
   day_modes?: string[];
   goals?: string[];
+  block_templates?: string[];
   mode_blocks?: string[];
   goal_milestones?: string[];
   habits?: string[];
@@ -213,6 +214,7 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
   const goalAreaIds = Array.isArray(seedIds.goal_areas) ? seedIds.goal_areas : [];
   const dayModeIds = Array.isArray(seedIds.day_modes) ? seedIds.day_modes : [];
   const goalIds = Array.isArray(seedIds.goals) ? seedIds.goals : [];
+  const blockTemplateIds = Array.isArray(seedIds.block_templates) ? seedIds.block_templates : [];
   const modeBlockIds = Array.isArray(seedIds.mode_blocks) ? seedIds.mode_blocks : [];
   const milestoneIds = Array.isArray(seedIds.goal_milestones) ? seedIds.goal_milestones : [];
   const habitIds = Array.isArray(seedIds.habits) ? seedIds.habits : [];
@@ -255,6 +257,18 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
     });
   }
 
+  if (blockTemplateIds.length > 0) {
+    commands.push({
+      sql: `DELETE FROM block_templates
+            WHERE user_id IS NULL
+              AND id IN (${sqlPlaceholders(blockTemplateIds.length)})
+              AND updated_at = ?
+              AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.template_id = block_templates.id)`,
+      params: [...blockTemplateIds, seedCreatedAt],
+    });
+  }
+
   if (milestoneIds.length > 0) {
     commands.push({
       sql: `DELETE FROM goal_milestones
@@ -286,6 +300,7 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
               AND updated_at = ?
               AND deleted_at IS NULL
               AND NOT EXISTS (SELECT 1 FROM goal_milestones gm WHERE gm.goal_id = goals.id)
+              AND NOT EXISTS (SELECT 1 FROM block_templates bt WHERE bt.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM day_blocks db2 WHERE db2.goal_id = goals.id)`,
       params: [...goalIds, seedCreatedAt],
@@ -299,7 +314,8 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
               AND id IN (${sqlPlaceholders(goalAreaIds.length)})
               AND updated_at = ?
               AND deleted_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.area_id = goal_areas.id)`,
+              AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.area_id = goal_areas.id)
+              AND NOT EXISTS (SELECT 1 FROM block_templates bt WHERE bt.area_id = goal_areas.id)`,
       params: [...goalAreaIds, seedCreatedAt],
     });
   }
@@ -457,6 +473,10 @@ async function applyRemoteTableRows(
             params: [id, dupId],
           });
           commands.push({
+            sql: `UPDATE block_templates SET area_id = ? WHERE area_id = ?`,
+            params: [id, dupId],
+          });
+          commands.push({
             sql: `DELETE FROM goal_areas WHERE id = ?`,
             params: [dupId],
           });
@@ -465,6 +485,54 @@ async function applyRemoteTableRows(
             commands.push({
               sql: `UPDATE goal_areas SET name = ?, updated_at = ?, sync_state = 'pending' WHERE id = ?`,
               params: [dupName, dupUpdatedAt, id],
+            });
+          }
+          pulled += 1;
+          continue;
+        }
+      }
+    }
+
+    // Reconcile non-deleted block_templates by (title, area_id, is_rest, goal_id) to prevent duplicates
+    // when upgrading v2->v3 on multiple devices independently.
+    if (table === 'block_templates' && (remoteRow.deleted_at === null || remoteRow.deleted_at === undefined)) {
+      const remoteTitle = String(remoteRow.title ?? '').trim().toLowerCase();
+      const remoteAreaId = String(remoteRow.area_id ?? '');
+      const remoteIsRest = remoteRow.is_rest ? 1 : 0;
+      const remoteGoalId = remoteRow.goal_id === null || remoteRow.goal_id === undefined ? '' : String(remoteRow.goal_id);
+      if (remoteTitle.length > 0 && remoteAreaId.length > 0) {
+        const sameTpl = await db.query(
+          `SELECT id, title, updated_at FROM block_templates
+           WHERE deleted_at IS NULL AND id != ?
+             AND LOWER(TRIM(title)) = ?
+             AND area_id = ?
+             AND is_rest = ?
+             AND COALESCE(goal_id, '') = ?
+           LIMIT 1`,
+          [id, remoteTitle, remoteAreaId, remoteIsRest, remoteGoalId],
+        );
+        if (sameTpl.rows[0]) {
+          const dupId = asString(sameTpl.rows[0][0]);
+          const dupTitle = asString(sameTpl.rows[0][1]);
+          const dupUpdatedAt = asNumber(sameTpl.rows[0][2]);
+          commands.push({
+            sql: `INSERT INTO block_templates (${colsWithSync.join(', ')})
+                  VALUES (${placeholders})
+                  ON CONFLICT(id) DO UPDATE SET ${updateAssignments}`,
+            params: remoteRowToSqliteParams(table, remoteRow),
+          });
+          commands.push({
+            sql: `UPDATE mode_blocks SET template_id = ? WHERE template_id = ?`,
+            params: [id, dupId],
+          });
+          commands.push({
+            sql: `DELETE FROM block_templates WHERE id = ?`,
+            params: [dupId],
+          });
+          if (dupUpdatedAt > remoteUpdatedAt) {
+            commands.push({
+              sql: `UPDATE block_templates SET title = ?, updated_at = ?, sync_state = 'pending' WHERE id = ?`,
+              params: [dupTitle, dupUpdatedAt, id],
             });
           }
           pulled += 1;

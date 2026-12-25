@@ -11,10 +11,14 @@ import {
   BlockOverlapError,
   completeDayShutdown,
   countGoalsByArea,
+  countModeBlocksByTemplate,
+  countTemplatesByArea,
+  createBlockTemplate,
   createDayMode,
   createGoal,
   createGoalArea,
   createHabit,
+  deleteBlockTemplate,
   deleteGoalArea,
   deleteGoalMilestone,
   deleteModeBlock,
@@ -23,6 +27,7 @@ import {
   getOrCreateDaySchedule,
   getWeeklyOverview,
   listAllModeBlocks,
+  listBlockTemplates,
   listDayModes,
   listGoalAreas,
   listGoalMilestones,
@@ -33,15 +38,18 @@ import {
   rescheduleBlockTime,
   saveKaizenReview,
   switchDayMode,
+  TemplateInUseError,
   toggleGoalMilestone,
   toggleHabitLog,
   updateBlockStatus,
+  updateBlockTemplate,
   updateDayMode,
   updateGoal,
   updateGoalArea,
   updateGoalMilestone,
   updateHabit,
   updateModeBlock,
+  updateModeBlockTime,
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
@@ -98,7 +106,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(secondSeed).toBe(false);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(2);
+      expect(Number(versionRow.rows[0][0])).toBe(3);
 
       const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
       expect(Number(modeCount.rows[0][0])).toBe(2);
@@ -663,7 +671,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await migrateDb(adapter);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(2);
+      expect(Number(versionRow.rows[0][0])).toBe(3);
 
       const areasRes = await adapter.query(
         `SELECT id, user_id, name, sort_order FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
@@ -958,6 +966,179 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(updated.end_minute).toBe(11 * 60);
       expect(updated.goal_id).toBe(goals[1].id);
       expect(updated.sync_state).toBe('pending');
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('migrates v2 SQLite database incrementally to v3 with block_templates backfill', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await adapter.transaction([
+        {
+          sql: `CREATE TABLE goal_areas (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+            deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE day_modes (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, name TEXT NOT NULL,
+            shutdown_minute INTEGER NOT NULL, weekdays_json TEXT NOT NULL,
+            is_default INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE goals (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, title TEXT NOT NULL, area_id TEXT NOT NULL,
+            area TEXT NOT NULL, target_unit TEXT NOT NULL, weekly_target INTEGER NOT NULL,
+            has_milestones INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE mode_blocks (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, mode_id TEXT NOT NULL, title TEXT NOT NULL,
+            category TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL,
+            goal_id TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('a-work', 'u-1', 'Work', 0, 1000, NULL, 'synced'),
+                       ('a-personal', 'u-1', 'Personal', 1, 1000, NULL, 'synced')`,
+        },
+        {
+          sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
+                VALUES ('g-1', 'u-1', 'Ship', 'a-work', 'Work', 'minutes', 300, 0, 0, 1000, NULL, 'synced')`,
+        },
+        {
+          sql: `INSERT INTO mode_blocks (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('mb-1', 'u-1', 'm-1', 'Deep Work', 'deep_work', 540, 600, 'g-1', 0, 1000, NULL, 'synced'),
+                       ('mb-2', 'u-1', 'm-1', 'Evening Rest', 'rest', 1140, 1200, NULL, 1, 1000, NULL, 'synced'),
+                       ('mb-deleted', 'u-1', 'm-1', 'Ghost', 'custom', 60, 120, NULL, 2, 1000, 1001, 'synced')`,
+        },
+        { sql: `PRAGMA user_version = 2` },
+      ]);
+
+      await migrateDb(adapter);
+      await migrateDb(adapter);
+
+      const ver = await adapter.query('PRAGMA user_version');
+      expect(Number(ver.rows[0][0])).toBe(3);
+
+      const templates = await listBlockTemplates(adapter);
+      expect(templates).toHaveLength(2);
+      const deepWorkTpl = templates.find((t) => t.title === 'Deep Work')!;
+      const restTpl = templates.find((t) => t.title === 'Evening Rest')!;
+      expect(deepWorkTpl.area_id).toBe('a-work');
+      expect(deepWorkTpl.is_rest).toBe(false);
+      expect(deepWorkTpl.goal_id).toBe('g-1');
+      expect(restTpl.area_id).toBe('a-personal');
+      expect(restTpl.is_rest).toBe(true);
+
+      const mbRows = await listAllModeBlocks(adapter);
+      expect(mbRows.find((b) => b.id === 'mb-1')?.template_id).toBe(deepWorkTpl.id);
+      expect(mbRows.find((b) => b.id === 'mb-2')?.template_id).toBe(restTpl.id);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('manages block_templates CRUD, propagates edits to mode_blocks without altering day_blocks, and protects area/template deletion', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+
+      const areas = await listGoalAreas(adapter);
+      const workArea = areas.find((a) => a.name === 'Work')!;
+      const customArea = await createGoalArea(adapter, 'Creative', 1100, undefined, 'u-1');
+      const modes = await listDayModes(adapter);
+      const weekend = modes.find((m) => m.name === 'Weekend')!;
+      const goals = await listGoals(adapter);
+
+      // Create activity template referencing Creative (0 goals, 1 template).
+      const tpl = await createBlockTemplate(
+        adapter,
+        { title: 'Sketch Session', areaId: customArea.id, isRest: false, goalId: goals[0].id },
+        1200,
+        undefined,
+        'u-1',
+      );
+      expect(tpl.sync_state).toBe('pending');
+      expect((await countTemplatesByArea(adapter)).get(customArea.id)).toBe(1);
+
+      // Deleting Creative area must be blocked by Template reference even though it has 0 goals.
+      await expect(deleteGoalArea(adapter, customArea.id, 1250)).rejects.toBeInstanceOf(
+        AreaInUseError,
+      );
+
+      // Add mode block referencing tpl.
+      const mb = await addModeBlock(
+        adapter,
+        {
+          modeId: weekend.id,
+          templateId: tpl.id,
+          title: 'ignored',
+          category: 'custom',
+          startMinute: 14 * 60,
+          endMinute: 15 * 60,
+          goalId: null,
+        },
+        1300,
+        undefined,
+        'u-1',
+      );
+      expect(mb.title).toBe('Sketch Session');
+      expect(mb.goal_id).toBe(goals[0].id);
+      expect(mb.template_id).toBe(tpl.id);
+      expect((await countModeBlocksByTemplate(adapter)).get(tpl.id)).toBe(1);
+
+      // Materialize Saturday 2026-12-19 to ensure day_blocks stay untouched on template edit.
+      const saturday = await getOrCreateDaySchedule(adapter, '2026-12-19', 1400);
+      const satBlock = saturday.blocks.find((b) => b.source_mode_block_id === mb.id)!;
+      expect(satBlock.title).toBe('Sketch Session');
+
+      // Deleting template while referenced by mode block fails with TemplateInUseError.
+      await expect(deleteBlockTemplate(adapter, tpl.id, 1450)).rejects.toBeInstanceOf(
+        TemplateInUseError,
+      );
+
+      // Updating template propagates to mode_blocks but leaves materialized day_blocks unchanged.
+      await updateBlockTemplate(
+        adapter,
+        tpl.id,
+        { title: 'Deep Design Rest', areaId: workArea.id, isRest: true, goalId: null },
+        1500,
+      );
+      const updatedMb = (await listModeBlocks(adapter, weekend.id)).find((b) => b.id === mb.id)!;
+      expect(updatedMb.title).toBe('Deep Design Rest');
+      expect(updatedMb.category).toBe('rest');
+      expect(updatedMb.goal_id).toBeNull();
+      expect(updatedMb.sync_state).toBe('pending');
+
+      const satAfter = await getOrCreateDaySchedule(adapter, '2026-12-19', 1550);
+      expect(satAfter.blocks.find((b) => b.id === satBlock.id)?.title).toBe('Sketch Session');
+
+      // updateModeBlockTime only updates start/end and rejects overlap.
+      await updateModeBlockTime(adapter, mb.id, 15 * 60, 16 * 60, 1600);
+      const shifted = (await listModeBlocks(adapter, weekend.id)).find((b) => b.id === mb.id)!;
+      expect(shifted.start_minute).toBe(15 * 60);
+      expect(shifted.end_minute).toBe(16 * 60);
+      expect(shifted.title).toBe('Deep Design Rest');
+      await expect(
+        updateModeBlockTime(adapter, mb.id, 18 * 60, 19 * 60, 1650),
+      ).rejects.toBeInstanceOf(BlockOverlapError);
+
+      // Removing mode block frees both template and unused area for soft deletion.
+      await deleteModeBlock(adapter, mb.id, 1700);
+      await deleteBlockTemplate(adapter, tpl.id, 1750);
+      await deleteGoalArea(adapter, customArea.id, 1800);
+      expect((await listBlockTemplates(adapter)).some((t) => t.id === tpl.id)).toBe(false);
     } finally {
       raw.close();
     }

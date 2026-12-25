@@ -1129,6 +1129,7 @@ describe('Offline-first LWW sync engine', () => {
         goal_areas: 4,
         day_modes: 10,
         goals: 25,
+        block_templates: 5,
         mode_blocks: 3,
         goal_milestones: 4,
         day_instances: 5,
@@ -1331,6 +1332,102 @@ describe('Offline-first LWW sync engine', () => {
       expect(remote.tables.get('goal_areas')!.has('srv-work')).toBe(true);
       const goals = await listGoals(db.adapter);
       expect(goals[0].area_id).toBe('srv-work');
+    } finally {
+      db.raw.close();
+    }
+  });
+
+  test('v3 sync codec includes block_templates between goals and mode_blocks and round-trips is_rest and template_id', () => {
+    const keys = Object.keys(TABLE_SPECS);
+    expect(keys.indexOf('goals')).toBeLessThan(keys.indexOf('block_templates'));
+    expect(keys.indexOf('block_templates')).toBeLessThan(keys.indexOf('mode_blocks'));
+
+    const remoteTpl = sqliteRowToRemote(
+      'block_templates',
+      ['tpl-1', null, 'Wind Down', 'a-personal', 1, null, 0, 1000, null],
+      'user-1',
+    );
+    expect(remoteTpl.is_rest).toBe(true);
+    const backTpl = remoteRowToSqliteParams('block_templates', remoteTpl);
+    expect(backTpl[TABLE_SPECS.block_templates.sqliteColumns.indexOf('is_rest')]).toBe(1);
+
+    const remoteMb = sqliteRowToRemote(
+      'mode_blocks',
+      ['mb-1', null, 'm-1', 'tpl-1', 'Wind Down', 'rest', 1140, 1200, null, 0, 1000, null],
+      'user-1',
+    );
+    expect(remoteMb.template_id).toBe('tpl-1');
+    const backMb = remoteRowToSqliteParams('mode_blocks', remoteMb);
+    expect(backMb[TABLE_SPECS.mode_blocks.sqliteColumns.indexOf('template_id')]).toBe('tpl-1');
+  });
+
+  test('v3 Postgres migration configures block_templates RLS, triggers, and extended area delete guard', () => {
+    const sql = readFileSync(
+      join(import.meta.dir, '..', 'supabase', 'migrations', '20261225123000_v3_block_templates.sql'),
+      'utf8',
+    ).toLowerCase();
+    expect(sql).toContain('create table if not exists public.block_templates');
+    expect(sql).toContain('alter table public.block_templates enable row level security');
+    expect(sql).toContain('to authenticated');
+    expect(sql).toContain('block_templates_sync_before_write');
+    expect(sql).toContain('kaizen_sync_before_write');
+    expect(sql).toContain('block_templates_z_prevent_used_delete');
+    expect(sql).toContain('kaizen_prevent_used_area_delete');
+    expect(sql).toContain('security invoker');
+    expect(sql).toContain('references public.block_templates(id) on delete restrict');
+    expect(sql).toContain('public.block_templates bt');
+  });
+
+  test('regression: sync reconciles duplicate v2->v3 block_templates cleanly without duplicates', async () => {
+    const db = createMemoryDb();
+    const remote = new InMemoryRemoteSync();
+    try {
+      await migrateDb(db.adapter);
+      await db.adapter.transaction([
+        {
+          sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('srv-work', 'user-1', 'Work', 0, 1000, NULL, 'synced')`,
+        },
+        {
+          sql: `INSERT INTO day_modes (id, user_id, name, shutdown_minute, weekdays_json, is_default, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('m-1', 'user-1', 'Workday', 1140, '[1,2,3,4,5]', 1, 0, 1000, NULL, 'synced')`,
+        },
+        {
+          sql: `INSERT INTO block_templates (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('cli-tpl', 'user-1', 'Morning Deep Work', 'srv-work', 0, NULL, 0, 1000, NULL, 'pending')`,
+        },
+        {
+          sql: `INSERT INTO mode_blocks (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+                VALUES ('mb-1', 'user-1', 'm-1', 'cli-tpl', 'Morning Deep Work', 'deep_work', 510, 630, NULL, 0, 1000, NULL, 'synced')`,
+        },
+        { sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', 'user-1')` },
+      ]);
+
+      remote.putDirect('goal_areas', {
+        id: 'srv-work',
+        user_id: 'user-1',
+        name: 'Work',
+        sort_order: 0,
+        updated_at: 1000,
+        deleted_at: null,
+      });
+      remote.putDirect('block_templates', {
+        id: 'srv-tpl',
+        user_id: 'user-1',
+        title: 'Morning Deep Work',
+        area_id: 'srv-work',
+        is_rest: false,
+        goal_id: null,
+        sort_order: 0,
+        updated_at: 1000,
+        deleted_at: null,
+      });
+
+      await syncWithCloud(db.adapter, remote, 'user-1', 2000);
+      expect(remote.tables.get('block_templates')!.size).toBe(1);
+      expect(remote.tables.get('block_templates')!.has('srv-tpl')).toBe(true);
+      const mbRes = await db.adapter.query(`SELECT template_id FROM mode_blocks WHERE id = 'mb-1'`);
+      expect(String(mbRes.rows[0][0])).toBe('srv-tpl');
     } finally {
       db.raw.close();
     }

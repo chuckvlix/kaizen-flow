@@ -7,6 +7,25 @@ export type BlockStatus = 'planned' | 'done' | 'partial' | 'moved' | 'skipped';
 /** Broad life area for long-term goals (user-configurable name or starter key). */
 export type GoalArea = string;
 
+/** Map a user-defined Area name + rest flag to a visual/semantic BlockCategory. */
+export function categoryFromAreaAndRest(areaName: string, isRest: boolean): BlockCategory {
+  if (isRest) return 'rest';
+  const normalized = areaName.trim().toLowerCase();
+  if (normalized === 'work' || normalized === 'trabajo') return 'deep_work';
+  if (normalized === 'study' || normalized === 'estudio') return 'study';
+  if (normalized === 'exercise' || normalized === 'ejercicio') return 'exercise';
+  return 'custom';
+}
+
+/** Reusable activity template in the global Modes catalog (title, area, rest flag, optional goal). */
+export interface BlockTemplate extends SyncMetadata {
+  title: string;
+  area_id: string;
+  is_rest: boolean;
+  goal_id: string | null;
+  sort_order: number;
+}
+
 /** Starter goal area keys and default display labels seeded for new users. */
 export const DEFAULT_GOAL_AREA_KEYS = ['work', 'study', 'exercise', 'personal'] as const;
 export const DEFAULT_GOAL_AREA_LABELS: Record<(typeof DEFAULT_GOAL_AREA_KEYS)[number], string> = {
@@ -60,6 +79,7 @@ export interface DayMode extends SyncMetadata {
 /** Template block belonging to a DayMode. */
 export interface ModeBlock extends SyncMetadata {
   mode_id: string;
+  template_id: string | null;
   title: string;
   category: BlockCategory;
   /** Start minute from midnight [0..1439]. */

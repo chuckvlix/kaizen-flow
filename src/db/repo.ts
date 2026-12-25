@@ -19,8 +19,10 @@ import { buildDefaultGoalAreas, buildStarterSeed } from '../domain/seed.ts';
 import {
   DEFAULT_GOAL_AREA_KEYS,
   DEFAULT_GOAL_AREA_LABELS,
+  categoryFromAreaAndRest,
   type BlockCategory,
   type BlockStatus,
+  type BlockTemplate,
   type DayBlock,
   type DayInstance,
   type DayMode,
@@ -66,20 +68,36 @@ function mapDayMode(row: SQLValue[]): DayMode {
   };
 }
 
+function mapBlockTemplate(row: SQLValue[]): BlockTemplate {
+  return {
+    id: asString(row[0]),
+    user_id: asNullableString(row[1]),
+    title: asString(row[2]),
+    area_id: asString(row[3]),
+    is_rest: asBool(row[4]),
+    goal_id: asNullableString(row[5]),
+    sort_order: asNumber(row[6]),
+    updated_at: asNumber(row[7]),
+    deleted_at: asNullableNumber(row[8]),
+    sync_state: asString(row[9], 'pending') as SyncState,
+  };
+}
+
 function mapModeBlock(row: SQLValue[]): ModeBlock {
   return {
     id: asString(row[0]),
     user_id: asNullableString(row[1]),
     mode_id: asString(row[2]),
-    title: asString(row[3]),
-    category: asString(row[4]) as BlockCategory,
-    start_minute: asNumber(row[5]),
-    end_minute: asNumber(row[6]),
-    goal_id: asNullableString(row[7]),
-    sort_order: asNumber(row[8]),
-    updated_at: asNumber(row[9]),
-    deleted_at: asNullableNumber(row[10]),
-    sync_state: asString(row[11], 'pending') as SyncState,
+    template_id: asNullableString(row[3]),
+    title: asString(row[4]),
+    category: asString(row[5]) as BlockCategory,
+    start_minute: asNumber(row[6]),
+    end_minute: asNumber(row[7]),
+    goal_id: asNullableString(row[8]),
+    sort_order: asNumber(row[9]),
+    updated_at: asNumber(row[10]),
+    deleted_at: asNullableNumber(row[11]),
+    sync_state: asString(row[12], 'pending') as SyncState,
   };
 }
 
@@ -315,15 +333,36 @@ export async function ensureSeeded(
     });
   }
 
+  for (const bt of seed.blockTemplates) {
+    commands.push({
+      sql: `INSERT INTO block_templates
+        (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        bt.id,
+        bt.user_id,
+        bt.title,
+        bt.area_id,
+        Number(bt.is_rest),
+        bt.goal_id,
+        bt.sort_order,
+        bt.updated_at,
+        bt.deleted_at,
+        bt.sync_state,
+      ],
+    });
+  }
+
   for (const mb of seed.modeBlocks) {
     commands.push({
       sql: `INSERT INTO mode_blocks
-        (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         mb.id,
         mb.user_id,
         mb.mode_id,
+        mb.template_id,
         mb.title,
         mb.category,
         mb.start_minute,
@@ -390,6 +429,7 @@ export async function ensureSeeded(
           goal_areas: seed.goalAreas.map((a) => a.id),
           day_modes: seed.dayModes.map((m) => m.id),
           goals: seed.goals.map((g) => g.id),
+          block_templates: seed.blockTemplates.map((bt) => bt.id),
           mode_blocks: seed.modeBlocks.map((b) => b.id),
           goal_milestones: seed.goalMilestones.map((ms) => ms.id),
           habits: seed.habits.map((h) => h.id),
@@ -484,15 +524,35 @@ export async function ensureUserSeeded(
         ],
       });
     }
+    for (const bt of seed.blockTemplates) {
+      commands.push({
+        sql: `INSERT INTO block_templates
+          (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          bt.id,
+          seedOwnerId,
+          bt.title,
+          bt.area_id,
+          Number(bt.is_rest),
+          bt.goal_id,
+          bt.sort_order,
+          bt.updated_at,
+          bt.deleted_at,
+          bt.sync_state,
+        ],
+      });
+    }
     for (const mb of seed.modeBlocks) {
       commands.push({
         sql: `INSERT INTO mode_blocks
-          (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           mb.id,
           seedOwnerId,
           mb.mode_id,
+          mb.template_id,
           mb.title,
           mb.category,
           mb.start_minute,
@@ -557,6 +617,7 @@ export async function ensureUserSeeded(
             goal_areas: seed.goalAreas.map((a) => a.id),
             day_modes: seed.dayModes.map((m) => m.id),
             goals: seed.goals.map((g) => g.id),
+            block_templates: seed.blockTemplates.map((bt) => bt.id),
             mode_blocks: seed.modeBlocks.map((b) => b.id),
             goal_milestones: seed.goalMilestones.map((ms) => ms.id),
             habits: seed.habits.map((h) => h.id),
@@ -608,7 +669,7 @@ export async function listDayModes(db: DbAdapter): Promise<DayMode[]> {
 
 export async function listModeBlocks(db: DbAdapter, modeId: string): Promise<ModeBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
      FROM mode_blocks WHERE mode_id = ? AND deleted_at IS NULL ORDER BY start_minute ASC, sort_order ASC`,
     [modeId],
   );
@@ -617,10 +678,27 @@ export async function listModeBlocks(db: DbAdapter, modeId: string): Promise<Mod
 
 export class AreaInUseError extends Error {
   readonly goalCount: number;
-  constructor(goalCount: number) {
-    super(`Cannot delete area while ${goalCount} goal(s) reference it.`);
+  readonly templateCount: number;
+  constructor(goalCount: number, templateCount = 0) {
+    super(
+      templateCount > 0 && goalCount > 0
+        ? `Cannot delete area while ${goalCount} goal(s) and ${templateCount} activity template(s) reference it.`
+        : templateCount > 0
+          ? `Cannot delete area while ${templateCount} activity template(s) reference it.`
+          : `Cannot delete area while ${goalCount} goal(s) reference it.`,
+    );
     this.name = 'AreaInUseError';
     this.goalCount = goalCount;
+    this.templateCount = templateCount;
+  }
+}
+
+export class TemplateInUseError extends Error {
+  readonly blockCount: number;
+  constructor(blockCount: number) {
+    super(`Cannot delete activity while ${blockCount} day mode block(s) reference it.`);
+    this.name = 'TemplateInUseError';
+    this.blockCount = blockCount;
   }
 }
 
@@ -643,6 +721,19 @@ export async function listGoalAreas(db: DbAdapter): Promise<GoalAreaRecord[]> {
 export async function countGoalsByArea(db: DbAdapter): Promise<Map<string, number>> {
   const res = await db.query(
     `SELECT area_id, COUNT(*) FROM goals WHERE deleted_at IS NULL GROUP BY area_id`,
+  );
+  const counts = new Map<string, number>();
+  for (const row of res.rows) {
+    const id = asString(row[0]);
+    if (id) counts.set(id, asNumber(row[1], 0));
+  }
+  return counts;
+}
+
+/** Count all non-deleted activity templates per area_id. */
+export async function countTemplatesByArea(db: DbAdapter): Promise<Map<string, number>> {
+  const res = await db.query(
+    `SELECT area_id, COUNT(*) FROM block_templates WHERE deleted_at IS NULL GROUP BY area_id`,
   );
   const counts = new Map<string, number>();
   for (const row of res.rows) {
@@ -719,6 +810,7 @@ export async function updateGoalArea(
   if (dup.rows[0]) {
     throw new DuplicateAreaError(cleanName);
   }
+  const nextCategory = categoryFromAreaAndRest(cleanName, false);
   await db.transaction([
     {
       sql: `UPDATE goal_areas
@@ -732,23 +824,37 @@ export async function updateGoalArea(
             WHERE area_id = ? AND deleted_at IS NULL`,
       params: [cleanName, nowMs, areaId],
     },
+    {
+      sql: `UPDATE mode_blocks
+            SET category = ?, updated_at = ?, sync_state = 'pending'
+            WHERE deleted_at IS NULL
+              AND template_id IN (
+                SELECT id FROM block_templates
+                WHERE area_id = ? AND is_rest = 0 AND deleted_at IS NULL
+              )
+              AND category != ?`,
+      params: [nextCategory, nowMs, areaId, nextCategory],
+    },
     MARK_GUEST_DIRTY_CMD,
   ]);
 }
 
-/** Soft-delete a goal area only when zero non-deleted goals (active or archived) reference it. */
+/** Soft-delete a goal area only when zero non-deleted goals or activity templates reference it. */
 export async function deleteGoalArea(
   db: DbAdapter,
   areaId: string,
   nowMs: number,
 ): Promise<void> {
-  const countRes = await db.query(
-    `SELECT COUNT(*) FROM goals WHERE area_id = ? AND deleted_at IS NULL`,
-    [areaId],
-  );
-  const count = asNumber(countRes.rows[0]?.[0], 0);
-  if (count > 0) {
-    throw new AreaInUseError(count);
+  const [goalCountRes, tplCountRes] = await Promise.all([
+    db.query(`SELECT COUNT(*) FROM goals WHERE area_id = ? AND deleted_at IS NULL`, [areaId]),
+    db.query(`SELECT COUNT(*) FROM block_templates WHERE area_id = ? AND deleted_at IS NULL`, [
+      areaId,
+    ]),
+  ]);
+  const goalCount = asNumber(goalCountRes.rows[0]?.[0], 0);
+  const templateCount = asNumber(tplCountRes.rows[0]?.[0], 0);
+  if (goalCount > 0 || templateCount > 0) {
+    throw new AreaInUseError(goalCount, templateCount);
   }
   await db.transaction([
     {
@@ -1316,10 +1422,171 @@ export async function getWeeklyOverview(
   );
 }
 
+/** List all active activity templates from the global catalog. */
+export async function listBlockTemplates(db: DbAdapter): Promise<BlockTemplate[]> {
+  const res = await db.query(
+    `SELECT id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state
+     FROM block_templates WHERE deleted_at IS NULL ORDER BY sort_order ASC, title ASC`,
+  );
+  return res.rows.map(mapBlockTemplate);
+}
+
+/** Count how many active mode_blocks reference each activity template id. */
+export async function countModeBlocksByTemplate(db: DbAdapter): Promise<Map<string, number>> {
+  const res = await db.query(
+    `SELECT template_id, COUNT(*) FROM mode_blocks
+     WHERE deleted_at IS NULL AND template_id IS NOT NULL
+     GROUP BY template_id`,
+  );
+  const counts = new Map<string, number>();
+  for (const row of res.rows) {
+    const id = asString(row[0]);
+    if (id) counts.set(id, asNumber(row[1], 0));
+  }
+  return counts;
+}
+
+export interface BlockTemplateInput {
+  title: string;
+  areaId: string;
+  isRest: boolean;
+  goalId: string | null;
+}
+
+/** Create a reusable activity template in the global catalog. */
+export async function createBlockTemplate(
+  db: DbAdapter,
+  input: BlockTemplateInput,
+  nowMs: number,
+  nextId: IdGenerator = defaultIdGenerator,
+  userId: string | null = null,
+): Promise<BlockTemplate> {
+  const cleanTitle = input.title.trim();
+  if (!cleanTitle) {
+    throw new Error('Activity title cannot be empty.');
+  }
+  const areaRes = await db.query(
+    `SELECT id FROM goal_areas WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [input.areaId],
+  );
+  if (!areaRes.rows[0]) {
+    throw new Error(`Goal area not found: "${input.areaId}"`);
+  }
+  const maxSortRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM block_templates WHERE deleted_at IS NULL`,
+  );
+  const tpl: BlockTemplate = {
+    id: nextId(),
+    user_id: userId,
+    title: cleanTitle,
+    area_id: input.areaId,
+    is_rest: input.isRest,
+    goal_id: input.goalId?.trim() || null,
+    sort_order: asNumber(maxSortRes.rows[0]?.[0], -1) + 1,
+    updated_at: nowMs,
+    deleted_at: null,
+    sync_state: 'pending',
+  };
+  await db.transaction([
+    {
+      sql: `INSERT INTO block_templates (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      params: [
+        tpl.id,
+        tpl.user_id,
+        tpl.title,
+        tpl.area_id,
+        Number(tpl.is_rest),
+        tpl.goal_id,
+        tpl.sort_order,
+        tpl.updated_at,
+      ],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+  return tpl;
+}
+
+/**
+ * Update a reusable activity template and propagate title, derived category, and goal_id
+ * to all active `mode_blocks` referencing it (without altering past `day_blocks`).
+ */
+export async function updateBlockTemplate(
+  db: DbAdapter,
+  templateId: string,
+  input: BlockTemplateInput,
+  nowMs: number,
+): Promise<void> {
+  const cleanTitle = input.title.trim();
+  if (!cleanTitle) {
+    throw new Error('Activity title cannot be empty.');
+  }
+  const [tplRes, areaRes] = await Promise.all([
+    db.query(`SELECT id FROM block_templates WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [
+      templateId,
+    ]),
+    db.query(`SELECT name FROM goal_areas WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [
+      input.areaId,
+    ]),
+  ]);
+  if (!tplRes.rows[0]) {
+    throw new Error(`Activity template not found: "${templateId}"`);
+  }
+  if (!areaRes.rows[0]) {
+    throw new Error(`Goal area not found: "${input.areaId}"`);
+  }
+  const areaName = asString(areaRes.rows[0][0]);
+  const derivedCategory = categoryFromAreaAndRest(areaName, input.isRest);
+  const goalId = input.goalId?.trim() || null;
+
+  await db.transaction([
+    {
+      sql: `UPDATE block_templates
+            SET title = ?, area_id = ?, is_rest = ?, goal_id = ?,
+                updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [cleanTitle, input.areaId, Number(input.isRest), goalId, nowMs, templateId],
+    },
+    {
+      sql: `UPDATE mode_blocks
+            SET title = ?, category = ?, goal_id = ?,
+                updated_at = ?, sync_state = 'pending'
+            WHERE template_id = ? AND deleted_at IS NULL`,
+      params: [cleanTitle, derivedCategory, goalId, nowMs, templateId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
+/** Soft-delete an activity template only when zero active mode_blocks reference it. */
+export async function deleteBlockTemplate(
+  db: DbAdapter,
+  templateId: string,
+  nowMs: number,
+): Promise<void> {
+  const countRes = await db.query(
+    `SELECT COUNT(*) FROM mode_blocks WHERE template_id = ? AND deleted_at IS NULL`,
+    [templateId],
+  );
+  const blockCount = asNumber(countRes.rows[0]?.[0], 0);
+  if (blockCount > 0) {
+    throw new TemplateInUseError(blockCount);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE block_templates
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, templateId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
 /** List all active template blocks across all Day Modes. */
 export async function listAllModeBlocks(db: DbAdapter): Promise<ModeBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
      FROM mode_blocks WHERE deleted_at IS NULL ORDER BY start_minute ASC, sort_order ASC`,
   );
   return res.rows.map(mapModeBlock);
@@ -1723,6 +1990,7 @@ export async function updateDayMode(
 
 export interface ModeBlockInput {
   modeId: string;
+  templateId?: string | null;
   title: string;
   category: BlockCategory;
   startMinute: number;
@@ -1730,7 +1998,7 @@ export interface ModeBlockInput {
   goalId: string | null;
 }
 
-/** Add a template block to a Day Mode. Rejects intervals that overlap existing blocks in the same mode. */
+/** Add a template block to a Day Mode. When `templateId` is provided, derives title/category/goal from the catalog. */
 export async function addModeBlock(
   db: DbAdapter,
   input: ModeBlockInput,
@@ -1751,6 +2019,30 @@ export async function addModeBlock(
   if (conflict) {
     throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
   }
+
+  let templateId = input.templateId?.trim() || null;
+  let title = input.title;
+  let category = input.category;
+  let goalId = input.goalId;
+
+  if (templateId) {
+    const tplRes = await db.query(
+      `SELECT bt.id, bt.title, bt.is_rest, bt.goal_id, ga.name
+       FROM block_templates bt
+       JOIN goal_areas ga ON ga.id = bt.area_id
+       WHERE bt.id = ? AND bt.deleted_at IS NULL
+       LIMIT 1`,
+      [templateId],
+    );
+    if (!tplRes.rows[0]) {
+      throw new Error(`Activity template not found: "${templateId}"`);
+    }
+    templateId = asString(tplRes.rows[0][0]);
+    title = asString(tplRes.rows[0][1]);
+    category = categoryFromAreaAndRest(asString(tplRes.rows[0][4]), asBool(tplRes.rows[0][2]));
+    goalId = asNullableString(tplRes.rows[0][3]);
+  }
+
   const maxRes = await db.query(
     `SELECT COALESCE(MAX(sort_order), -1) FROM mode_blocks WHERE mode_id = ? AND deleted_at IS NULL`,
     [input.modeId],
@@ -1760,11 +2052,12 @@ export async function addModeBlock(
     id: nextId(),
     user_id: userId,
     mode_id: input.modeId,
-    title: input.title,
-    category: input.category,
+    template_id: templateId,
+    title,
+    category,
     start_minute: input.startMinute,
     end_minute: input.endMinute,
-    goal_id: input.goalId,
+    goal_id: goalId,
     sort_order: sortOrder,
     updated_at: nowMs,
     deleted_at: null,
@@ -1772,12 +2065,13 @@ export async function addModeBlock(
   };
   await db.transaction([
     {
-      sql: `INSERT INTO mode_blocks (id, user_id, mode_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      sql: `INSERT INTO mode_blocks (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
       params: [
         block.id,
         block.user_id,
         block.mode_id,
+        block.template_id,
         block.title,
         block.category,
         block.start_minute,
@@ -1790,6 +2084,41 @@ export async function addModeBlock(
     MARK_GUEST_DIRTY_CMD,
   ]);
   return block;
+}
+
+/** Update ONLY the start/end minutes of an existing template block in a Day Mode. */
+export async function updateModeBlockTime(
+  db: DbAdapter,
+  modeBlockId: string,
+  startMinute: number,
+  endMinute: number,
+  nowMs: number,
+): Promise<void> {
+  if (startMinute < 0 || startMinute >= 1440 || endMinute <= startMinute || endMinute > 1440) {
+    throw new Error('End time must be after start time within the same day.');
+  }
+  const existing = await db.query(
+    `SELECT mode_id FROM mode_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [modeBlockId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Template block not found: "${modeBlockId}"`);
+  }
+  const modeId = asString(existing.rows[0][0]);
+  const modeBlocks = await listModeBlocks(db, modeId);
+  const conflict = findOverlappingBlock(modeBlocks, startMinute, endMinute, modeBlockId);
+  if (conflict) {
+    throw new BlockOverlapError(conflict.title, conflict.start_minute, conflict.end_minute);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE mode_blocks
+            SET start_minute = ?, end_minute = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [startMinute, endMinute, nowMs, modeBlockId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Update an existing template block in a Day Mode. Rejects intervals that overlap other blocks in the same mode. */

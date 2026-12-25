@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Ordered DDL statements for Kaizen Flow's local SQLite v1 baseline schema. */
 export const SCHEMA_STATEMENTS: string[] = [
@@ -141,4 +141,22 @@ export const SCHEMA_STATEMENTS_V2: string[] = [
     sync_state TEXT NOT NULL DEFAULT 'pending'
   )`,
   `CREATE INDEX IF NOT EXISTS idx_goal_areas_sort ON goal_areas(sort_order, name)`,
+];
+
+/** Additive DDL statements introduced in schema v3 (reusable block_templates catalog). */
+export const SCHEMA_STATEMENTS_V3: string[] = [
+  `CREATE TABLE IF NOT EXISTS block_templates (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NULL,
+    title TEXT NOT NULL,
+    area_id TEXT NOT NULL,
+    is_rest INTEGER NOT NULL DEFAULT 0,
+    goal_id TEXT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER NULL,
+    sync_state TEXT NOT NULL DEFAULT 'pending'
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_block_templates_sort ON block_templates(sort_order, title)`,
+  `CREATE INDEX IF NOT EXISTS idx_block_templates_area ON block_templates(area_id)`,
 ];
