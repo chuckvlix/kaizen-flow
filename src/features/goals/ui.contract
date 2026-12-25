@@ -73,50 +73,52 @@ component GoalsScreen
             EmptyState(symbol="symbol:alert", title=t("goals.loadErrorTitle"), message=t("goals.loadErrorMsg"))
               button press=onReload appearance="none" padding="8px 16px" border-radius=8 background-color="surface.subtle" testId="retry-goals"
                 text t("common.tryAgain") font-size="0.875rem" font-weight=500 color="text.primary"
-          else if view.goals.length == 0 and not loading
-            EmptyState(symbol="symbol:layers", title=t("goals.emptyTitle"), message=t("goals.emptyMsg"))
-              link href=path("addGoal") testId="empty-add-goal"
-                row padding="8px 16px" border-radius=8 background-color="action.primary"
-                  text t("goals.createGoal") font-size="0.875rem" font-weight=500 color="ink.on-action"
           else
-            row flex-wrap="wrap" align-items="stretch" gap=16
-              for g in view.goals key=g.id
-                column flex="1 1 300px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId=`goal-card-${g.id}`
-                  link href=path("goalDetail", g.id) testId=`goal-link-${g.id}`
-                    column width="100%" gap=12
-                      row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-                        row padding="4px 8px" border-radius=999 background-color="surface.subtle"
-                          text g.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
-                        text (g.hasMilestones ? t("goals.modeMilestones") : t("goals.modeWeekly")) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
-                      text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                      StatBar(label=t("goals.thisWeek"), value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
-                      if g.nextMilestone != ""
-                        text t("goals.nextStep", title=g.nextMilestone) font-size="0.8125rem" color="text.secondary" testId=`goal-next-${g.id}`
-                      else if g.hasMilestones
-                        text t("goals.allMilestonesDone") font-size="0.8125rem" color="text.secondary"
+            row flex-wrap="wrap" align-items="flex-start" gap=16
+              column flex="2 1 420px" min-width=0 gap=16 testId="goals-list-col"
+                if view.goals.length == 0 and not loading
+                  EmptyState(symbol="symbol:layers", title=t("goals.emptyTitle"), message=t("goals.emptyMsg"))
+                    link href=path("addGoal") testId="empty-add-goal"
+                      row padding="8px 16px" border-radius=8 background-color="action.primary"
+                        text t("goals.createGoal") font-size="0.875rem" font-weight=500 color="ink.on-action"
+                else
+                  row flex-wrap="wrap" align-items="stretch" gap=16
+                    for g in view.goals key=g.id
+                      column flex="1 1 280px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId=`goal-card-${g.id}`
+                        link href=path("goalDetail", g.id) testId=`goal-link-${g.id}`
+                          column width="100%" gap=12
+                            row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                              row padding="4px 8px" border-radius=999 background-color="surface.subtle"
+                                text g.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
+                              text (g.hasMilestones ? t("goals.modeMilestones") : t("goals.modeWeekly")) font-family="JetBrains Mono" font-size="0.75rem" color="text.secondary"
+                            text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                            StatBar(label=t("goals.thisWeek"), value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
+                            if g.nextMilestone != ""
+                              text t("goals.nextStep", title=g.nextMilestone) font-size="0.8125rem" color="text.secondary" testId=`goal-next-${g.id}`
+                            else if g.hasMilestones
+                              text t("goals.allMilestonesDone") font-size="0.8125rem" color="text.secondary"
 
-          if not failedRead
-            column padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-areas-card"
-              row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-                text t("areas.title") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
-                text (view.areas.length == 1 ? t("areas.countOne", count=view.areas.length) : t("areas.countMany", count=view.areas.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
-              column gap=8
-                for a in view.areas key=a.id
-                  row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`area-row-${a.id}`
-                    column flex="1 1 10rem" min-width=0 gap=2
-                      text a.name font-size="0.875rem" font-weight=500 color="text.primary" testId=`area-name-${a.id}`
-                      text (a.goalCount == 1 ? t("areas.goalCountOne", count=a.goalCount) : t("areas.goalCountMany", count=a.goalCount)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
-                    link href=path("editArea", a.id) aria-label=t("areas.editAria", name=a.name) testId=`edit-area-${a.id}`
-                      row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
-                        image "symbol:pencil" color="text.primary"
-                    button press=onDeleteArea(a.id) disabled=busy destructive=true aria-label=t("areas.deleteAria", name=a.name) testId=`delete-area-${a.id}`
-                      image "symbol:delete"
-              row flex-wrap="wrap" gap=8 align-items="center"
-                input value=newAreaName input=editNewArea submit=submitNewArea placeholder=t("areas.newPlaceholder") aria-label=t("areas.newAria") flex="1 1 12rem" min-width=0 testId="new-area-input"
-                button press=submitNewArea disabled=(busy or newAreaName.trim() == "") appearance="none" background-color=(newAreaName.trim() == "" ? "surface.subtle" : "action.primary") color=(newAreaName.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-area-btn"
-                  text t("areas.addBtn") font-size="0.875rem" font-weight=500
-              if errorText != ""
-                text errorText font-size="0.8125rem" color="signal.red" testId="areas-error"
+              column flex="1 1 280px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId="manage-areas-card"
+                row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
+                  text t("areas.title") role="heading" aria-level=2 font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                  text (view.areas.length == 1 ? t("areas.countOne", count=view.areas.length) : t("areas.countMany", count=view.areas.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                column gap=8
+                  for a in view.areas key=a.id
+                    row align-items="center" flex-wrap="wrap" gap=8 padding="10px 12px" border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`area-row-${a.id}`
+                      column flex="1 1 10rem" min-width=0 gap=2
+                        text a.name font-size="0.875rem" font-weight=500 color="text.primary" testId=`area-name-${a.id}`
+                        text (a.goalCount == 1 ? t("areas.goalCountOne", count=a.goalCount) : t("areas.goalCountMany", count=a.goalCount)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
+                      link href=path("editArea", a.id) aria-label=t("areas.editAria", name=a.name) testId=`edit-area-${a.id}`
+                        row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                          image "symbol:pencil" color="text.primary"
+                      button press=onDeleteArea(a.id) disabled=busy destructive=true aria-label=t("areas.deleteAria", name=a.name) testId=`delete-area-${a.id}`
+                        image "symbol:delete"
+                row flex-wrap="wrap" gap=8 align-items="center"
+                  input value=newAreaName input=editNewArea submit=submitNewArea placeholder=t("areas.newPlaceholder") aria-label=t("areas.newAria") flex="1 1 12rem" min-width=0 testId="new-area-input"
+                  button press=submitNewArea disabled=(busy or newAreaName.trim() == "") appearance="none" background-color=(newAreaName.trim() == "" ? "surface.subtle" : "action.primary") color=(newAreaName.trim() == "" ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-area-btn"
+                    text t("areas.addBtn") font-size="0.875rem" font-weight=500
+                if errorText != ""
+                  text errorText font-size="0.8125rem" color="signal.red" testId="areas-error"
 
 component GoalDetailScreen
   props
