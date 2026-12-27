@@ -7,6 +7,7 @@ import {
   parseDateKey,
 } from '../domain/dates.ts';
 import { computeWeeklyKaizenSummary } from '../domain/kaizen.ts';
+import { moveIdToTarget } from '../domain/weekly.ts';
 import {
   createDayInstance,
   findOverlappingBlock,
@@ -128,10 +129,11 @@ function mapGoal(row: SQLValue[]): Goal {
     weekly_target: asNumber(row[6]),
     target_date: asNullableString(row[7]),
     completed_at: asNullableNumber(row[8]),
-    archived: asBool(row[9]),
-    updated_at: asNumber(row[10]),
-    deleted_at: asNullableNumber(row[11]),
-    sync_state: asString(row[12], 'pending') as SyncState,
+    sort_order: asNumber(row[9]),
+    archived: asBool(row[10]),
+    updated_at: asNumber(row[11]),
+    deleted_at: asNullableNumber(row[12]),
+    sync_state: asString(row[13], 'pending') as SyncState,
   };
 }
 
@@ -306,8 +308,8 @@ export async function ensureSeeded(
   for (const g of seed.goals) {
     commands.push({
       sql: `INSERT INTO goals
-        (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, sort_order, archived, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         g.id,
         g.user_id,
@@ -318,6 +320,7 @@ export async function ensureSeeded(
         g.weekly_target,
         g.target_date,
         g.completed_at,
+        g.sort_order,
         Number(g.archived),
         g.updated_at,
         g.deleted_at,
@@ -480,8 +483,8 @@ export async function ensureUserSeeded(
     for (const g of seed.goals) {
       commands.push({
         sql: `INSERT INTO goals
-          (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, sort_order, archived, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           g.id,
           seedOwnerId,
@@ -492,6 +495,7 @@ export async function ensureUserSeeded(
           g.weekly_target,
           g.target_date,
           g.completed_at,
+          g.sort_order,
           Number(g.archived),
           g.updated_at,
           g.deleted_at,
@@ -826,8 +830,9 @@ export async function deleteGoalArea(
 
 export async function listGoals(db: DbAdapter): Promise<Goal[]> {
   const res = await db.query(
-    `SELECT id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state
-     FROM goals WHERE deleted_at IS NULL`,
+    `SELECT id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, sort_order, archived, updated_at, deleted_at, sync_state
+     FROM goals WHERE deleted_at IS NULL
+     ORDER BY sort_order ASC, updated_at ASC, id ASC`,
   );
   return res.rows.map(mapGoal);
 }
@@ -1678,6 +1683,10 @@ export async function createGoal(
     throw new Error(`Invalid goal target date: "${input.targetDate}"`);
   }
   const resolved = await resolveGoalAreaForWrite(db, input, nowMs, nextId, userId);
+  const maxSortRes = await db.query(
+    `SELECT COALESCE(MAX(sort_order), -1) FROM goals WHERE deleted_at IS NULL`,
+  );
+  const sortOrder = asNumber(maxSortRes.rows[0]?.[0], -1) + 1;
   const normalizedTarget =
     input.targetUnit === 'sessions'
       ? Math.max(1, Math.min(7, Math.round(input.weeklyTarget)))
@@ -1692,6 +1701,7 @@ export async function createGoal(
     weekly_target: normalizedTarget,
     target_date: checkedDate.value,
     completed_at: null,
+    sort_order: sortOrder,
     archived: false,
     updated_at: nowMs,
     deleted_at: null,
@@ -1701,8 +1711,8 @@ export async function createGoal(
   if (resolved.createCommand) commands.push(resolved.createCommand);
   commands.push(
     {
-      sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, 'pending')`,
+      sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, sort_order, archived, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, NULL, 'pending')`,
       params: [
         goal.id,
         goal.user_id,
@@ -1712,6 +1722,7 @@ export async function createGoal(
         goal.target_unit,
         goal.weekly_target,
         goal.target_date,
+        goal.sort_order,
         goal.updated_at,
       ],
     },
@@ -1815,6 +1826,80 @@ export async function archiveGoalById(
     },
     MARK_GUEST_DIRTY_CMD,
   ]);
+}
+
+/**
+ * Soft-delete a goal and unlink `goal_id = NULL` from any active blocks/templates referencing it
+ * (preserving historical time blocks while freeing the goal area if no other goal/template uses it).
+ */
+export async function deleteGoalById(
+  db: DbAdapter,
+  goalId: string,
+  nowMs: number,
+): Promise<void> {
+  const existing = await db.query(
+    `SELECT 1 FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [goalId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Goal not found: "${goalId}"`);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE day_blocks
+            SET goal_id = NULL, updated_at = ?, sync_state = 'pending'
+            WHERE goal_id = ? AND deleted_at IS NULL`,
+      params: [nowMs, goalId],
+    },
+    {
+      sql: `UPDATE mode_blocks
+            SET goal_id = NULL, updated_at = ?, sync_state = 'pending'
+            WHERE goal_id = ? AND deleted_at IS NULL`,
+      params: [nowMs, goalId],
+    },
+    {
+      sql: `UPDATE block_templates
+            SET goal_id = NULL, updated_at = ?, sync_state = 'pending'
+            WHERE goal_id = ? AND deleted_at IS NULL`,
+      params: [nowMs, goalId],
+    },
+    {
+      sql: `UPDATE goals
+            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [nowMs, nowMs, goalId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
+}
+
+/** Atomically reorder active (non-archived, non-completed) goals by moving `sourceGoalId` to `targetGoalId`'s position. */
+export async function reorderGoals(
+  db: DbAdapter,
+  sourceGoalId: string,
+  targetGoalId: string,
+  nowMs: number,
+): Promise<void> {
+  const active = (await listGoals(db)).filter((g) => !g.archived && g.completed_at === null);
+  const currentIds = active.map((g) => g.id);
+  const nextIds = moveIdToTarget(currentIds, sourceGoalId, targetGoalId);
+  if (nextIds.every((id, idx) => id === currentIds[idx])) return;
+
+  const currentSortById = new Map(active.map((g) => [g.id, g.sort_order]));
+  const commands: SQLCommand[] = [];
+  nextIds.forEach((id, idx) => {
+    if (currentSortById.get(id) !== idx) {
+      commands.push({
+        sql: `UPDATE goals
+              SET sort_order = ?, updated_at = ?, sync_state = 'pending'
+              WHERE id = ? AND deleted_at IS NULL`,
+        params: [idx, nowMs, id],
+      });
+    }
+  });
+  if (commands.length === 0) return;
+  commands.push(MARK_GUEST_DIRTY_CMD);
+  await db.transaction(commands);
 }
 
 export interface DayModeInput {
@@ -2271,6 +2356,35 @@ export async function archiveHabit(
     },
     MARK_GUEST_DIRTY_CMD,
   ]);
+}
+
+/** Atomically reorder active (non-archived) habits by moving `sourceHabitId` to `targetHabitId`'s position. */
+export async function reorderHabits(
+  db: DbAdapter,
+  sourceHabitId: string,
+  targetHabitId: string,
+  nowMs: number,
+): Promise<void> {
+  const active = (await listHabits(db)).filter((h) => !h.archived);
+  const currentIds = active.map((h) => h.id);
+  const nextIds = moveIdToTarget(currentIds, sourceHabitId, targetHabitId);
+  if (nextIds.every((id, idx) => id === currentIds[idx])) return;
+
+  const currentSortById = new Map(active.map((h) => [h.id, h.sort_order]));
+  const commands: SQLCommand[] = [];
+  nextIds.forEach((id, idx) => {
+    if (currentSortById.get(id) !== idx) {
+      commands.push({
+        sql: `UPDATE habits
+              SET sort_order = ?, updated_at = ?, sync_state = 'pending'
+              WHERE id = ? AND deleted_at IS NULL`,
+        params: [idx, nowMs, id],
+      });
+    }
+  });
+  if (commands.length === 0) return;
+  commands.push(MARK_GUEST_DIRTY_CMD);
+  await db.transaction(commands);
 }
 
 /** Load an existing weekly Kaizen review for a Monday YYYY-MM-DD key. */

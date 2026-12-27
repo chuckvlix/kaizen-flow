@@ -70,6 +70,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'weekly_target',
       'target_date',
       'completed_at',
+      'sort_order',
       'archived',
       'updated_at',
       'deleted_at',
@@ -260,6 +261,8 @@ export function remoteRowToSqliteParams(table: SyncTable, remote: RemoteRow): SQ
       params.push(val ? 1 : 0);
     } else if (col === 'color') {
       params.push(normalizeBlockColor(val));
+    } else if (col === 'sort_order') {
+      params.push(val === null || val === undefined ? 0 : toIntegerValue(val, table, col));
     } else if (INTEGER_COLUMNS.has(col)) {
       params.push(val === null || val === undefined ? null : toIntegerValue(val, table, col));
     } else {

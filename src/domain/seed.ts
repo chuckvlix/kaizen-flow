@@ -302,6 +302,7 @@ export function buildStarterSeed(
       weekly_target: 480, // 8 hours / week
       target_date: addDays(baseDateKey, 14),
       completed_at: null,
+      sort_order: 0,
       archived: false,
       updated_at: nowMs,
       deleted_at: null,
@@ -317,6 +318,7 @@ export function buildStarterSeed(
       weekly_target: 240, // 4 hours / week
       target_date: addDays(baseDateKey, 30),
       completed_at: null,
+      sort_order: 1,
       archived: false,
       updated_at: nowMs,
       deleted_at: null,
@@ -332,6 +334,7 @@ export function buildStarterSeed(
       weekly_target: 4,
       target_date: null,
       completed_at: null,
+      sort_order: 2,
       archived: false,
       updated_at: nowMs,
       deleted_at: null,

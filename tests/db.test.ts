@@ -20,6 +20,7 @@ import {
   deleteBlockTemplate,
   deleteDayMode,
   deleteGoalArea,
+  deleteGoalById,
   deleteModeBlock,
   ensureSeeded,
   getGoalLifetimeEfforts,
@@ -35,6 +36,8 @@ import {
   listHabits,
   listModeBlocks,
   moveBlockToDate,
+  reorderGoals,
+  reorderHabits,
   rescheduleBlockTime,
   saveKaizenReview,
   setGoalCompleted,
@@ -108,7 +111,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(secondSeed).toBe(false);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(4);
+      expect(Number(versionRow.rows[0][0])).toBe(5);
 
       const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
       expect(Number(modeCount.rows[0][0])).toBe(2);
@@ -677,7 +680,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await migrateDb(adapter);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(4);
+      expect(Number(versionRow.rows[0][0])).toBe(5);
 
       const areasRes = await adapter.query(
         `SELECT id, user_id, name, sort_order FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
@@ -1051,7 +1054,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await migrateDb(adapter);
 
       const ver = await adapter.query('PRAGMA user_version');
-      expect(Number(ver.rows[0][0])).toBe(4);
+      expect(Number(ver.rows[0][0])).toBe(5);
 
       const templates = await listBlockTemplates(adapter);
       expect(templates).toHaveLength(2);
@@ -1366,6 +1369,141 @@ describe('SQLite schema, seeding & repository operations', () => {
         expect(kv.trend.totalHoursLabel).toBe('2h');
         expect(kv.trend.activeWeeks).toBe(1);
       }
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('migrates v4 SQLite DB incrementally to v5 with goals.sort_order backfill', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await adapter.transaction([
+        {
+          sql: `CREATE TABLE goals (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, title TEXT NOT NULL, area_id TEXT NOT NULL,
+            area TEXT NOT NULL, target_unit TEXT NOT NULL, weekly_target INTEGER NOT NULL,
+            target_date TEXT NULL, completed_at INTEGER NULL, archived INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
+                VALUES ('g-b', 'u-1', 'Second', 'a-1', 'Work', 'minutes', 120, NULL, NULL, 0, 2000, NULL, 'synced'),
+                       ('g-a', 'u-1', 'First', 'a-1', 'Work', 'minutes', 60, NULL, NULL, 0, 1000, NULL, 'synced')`,
+        },
+        { sql: `PRAGMA user_version = 4` },
+      ]);
+      await migrateDb(adapter);
+      const ver = await adapter.query('PRAGMA user_version');
+      expect(Number(ver.rows[0][0])).toBe(5);
+      const goals = await listGoals(adapter);
+      expect(goals.map((g) => [g.id, g.sort_order])).toEqual([
+        ['g-a', 0],
+        ['g-b', 1],
+      ]);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('deleteGoalById unlinks day_blocks, soft-deletes goal, and frees unused area', async () => {
+    const { adapter, raw } = createMemoryDb();
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const tempArea = await createGoalArea(adapter, 'Experiments', 1100);
+      const tempGoal = await createGoal(
+        adapter,
+        { title: 'Test Goal', areaId: tempArea.id, area: '', targetUnit: 'sessions', weeklyTarget: 2 },
+        1200,
+      );
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1300);
+      await updateBlockStatus(adapter, wed.blocks[0].id, 'done', 120, null, '', 1400, tempGoal.id);
+
+      await expect(deleteGoalArea(adapter, tempArea.id, 1450)).rejects.toBeInstanceOf(AreaInUseError);
+      await deleteGoalById(adapter, tempGoal.id, 1500);
+
+      expect((await listGoals(adapter)).some((g) => g.id === tempGoal.id)).toBe(false);
+      const wedAfter = await getOrCreateDaySchedule(adapter, '2026-12-16', 1550);
+      expect(wedAfter.blocks[0].id).toBe(wed.blocks[0].id);
+      expect(wedAfter.blocks[0].goal_id).toBeNull();
+      await deleteGoalArea(adapter, tempArea.id, 1600);
+      expect((await listGoalAreas(adapter)).some((a) => a.id === tempArea.id)).toBe(false);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('reorderGoals and reorderHabits persist order across Today and Kaizen sources', async () => {
+    const { adapter, raw } = createMemoryDb();
+    const map = new Map<string, string>([
+      [
+        SESSION,
+        JSON.stringify({
+          project: PROJECT,
+          access_token: 'tok-1',
+          refresh_token: 'ref-1',
+          expires_in: 3600,
+          expires_at: 9_999_999_999,
+          user: { id: 'u-1', email: 'test@example.com', is_anonymous: false },
+        }),
+      ],
+    ]);
+    const store = {
+      get: (k: string) => map.get(k) ?? null,
+      set: (k: string, v: string) => map.set(k, v),
+      forget: (k: string) => map.delete(k),
+      has: (k: string) => map.has(k),
+      exclusive: async <T,>(_n: string, w: () => Promise<T>) => w(),
+    } as unknown as Store;
+    const storage = {
+      sqlite: {
+        open: async () => ({
+          execute: adapter.execute,
+          query: adapter.query,
+          transaction: adapter.transaction,
+          close: async () => {},
+        }),
+      },
+    } as unknown as Parameters<typeof todaySources.loadTodayView>[2];
+
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const initialGoals = await listGoals(adapter);
+      const initialHabits = await listHabits(adapter);
+      await reorderGoals(adapter, initialGoals[2].id, initialGoals[0].id, 2000);
+      await reorderHabits(adapter, initialHabits[2].id, initialHabits[0].id, 2000);
+
+      const minuteTick = Math.floor(Date.parse('2026-12-16T14:00:00Z') / 60_000);
+      const tv = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
+      const kv = await kaizenSources.loadKaizenView(['2026-12-16', 4, 'en', 2100], store, storage);
+
+      expect(tv.weeklyGoals.map((g) => g.goalId)).toEqual([
+        initialGoals[2].id,
+        initialGoals[0].id,
+        initialGoals[1].id,
+      ]);
+      expect(tv.goals.map((g) => g.id)).toEqual([
+        initialGoals[2].id,
+        initialGoals[0].id,
+        initialGoals[1].id,
+      ]);
+      expect(tv.habits.map((h) => h.id)).toEqual([
+        initialHabits[2].id,
+        initialHabits[0].id,
+        initialHabits[1].id,
+      ]);
+      expect(kv.goals.map((g) => g.goalId)).toEqual([
+        initialGoals[2].id,
+        initialGoals[0].id,
+        initialGoals[1].id,
+      ]);
+      expect(kv.habits.map((h) => h.habitId)).toEqual([
+        initialHabits[2].id,
+        initialHabits[0].id,
+        initialHabits[1].id,
+      ]);
     } finally {
       raw.close();
     }

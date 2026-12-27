@@ -8,14 +8,34 @@ import type {
   WeeklyHabitProgress,
 } from './types.ts';
 
+/** Reorder an ID list by removing `sourceId` and inserting it at `targetId`'s position. */
+export function moveIdToTarget(
+  orderedIds: readonly string[],
+  sourceId: string,
+  targetId: string,
+): string[] {
+  if (!sourceId || !targetId || sourceId === targetId) {
+    return [...orderedIds];
+  }
+  const fromIdx = orderedIds.indexOf(sourceId);
+  const toIdx = orderedIds.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1) {
+    return [...orderedIds];
+  }
+  const next = [...orderedIds];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
 /** Compute earned weekly progress per active (non-archived, non-completed) Goal across an ISO week. */
 export function computeWeeklyGoalProgress(
   goals: Goal[],
   weekBlocks: DayBlock[],
 ): WeeklyGoalProgress[] {
-  const activeGoals = goals.filter(
-    (g) => g.deleted_at === null && !g.archived && g.completed_at === null,
-  );
+  const activeGoals = goals
+    .filter((g) => g.deleted_at === null && !g.archived && g.completed_at === null)
+    .sort((a, b) => a.sort_order - b.sort_order || a.updated_at - b.updated_at || a.id.localeCompare(b.id));
   const activeBlocks = weekBlocks.filter((b) => b.deleted_at === null && b.goal_id !== null);
 
   return activeGoals.map((goal) => {

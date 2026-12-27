@@ -123,6 +123,8 @@ export interface Goal extends SyncMetadata {
   target_date: string | null;
   /** Timestamp (ms) when the goal was marked completed (distinct from archived). */
   completed_at: number | null;
+  /** User-chosen priority order (lower comes first). */
+  sort_order: number;
   archived: boolean;
 }
 

@@ -25,7 +25,7 @@ import {
 import { buildStarterSeed } from '../src/domain/seed.ts';
 import { evaluateShutdownState, requiresOvertimeConfirmation } from '../src/domain/shutdown.ts';
 import type { DayBlock, DayInstance, HabitLog } from '../src/domain/types.ts';
-import { computeWeeklyGoalProgress, computeWeeklyHabitProgress } from '../src/domain/weekly.ts';
+import { computeWeeklyGoalProgress, computeWeeklyHabitProgress, moveIdToTarget } from '../src/domain/weekly.ts';
 
 function seqId(): () => string {
   let i = 0;
@@ -291,6 +291,17 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
     ];
     const habitProg = computeWeeklyHabitProgress(seed.habits, habitLogs);
     expect(habitProg[0].completed_days).toBe(2);
+
+    expect(moveIdToTarget(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b']);
+    expect(moveIdToTarget(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'c', 'a']);
+    expect(moveIdToTarget(['a', 'b', 'c'], 'b', 'b')).toEqual(['a', 'b', 'c']);
+    expect(moveIdToTarget(['a', 'b', 'c'], 'missing', 'a')).toEqual(['a', 'b', 'c']);
+    const reordered = seed.goals.map((g, i) => ({ ...g, sort_order: i === 2 ? 0 : i + 1 }));
+    expect(computeWeeklyGoalProgress(reordered, weekBlocks).map((p) => p.goal_id)).toEqual([
+      exerciseGoal.id,
+      mvpGoal.id,
+      readingGoal.id,
+    ]);
   });
 
   test('evaluates guided soft shutdown & overtime warning while excluding rest blocks', () => {

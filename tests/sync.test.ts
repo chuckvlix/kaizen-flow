@@ -1169,6 +1169,7 @@ describe('Offline-first LWW sync engine', () => {
     expect(SYNC_TABLES).not.toContain('goal_milestones' as never);
     expect(TABLE_SPECS.goals.sqliteColumns).toContain('target_date');
     expect(TABLE_SPECS.goals.sqliteColumns).toContain('completed_at');
+    expect(TABLE_SPECS.goals.sqliteColumns).toContain('sort_order');
     expect(TABLE_SPECS.goals.sqliteColumns).not.toContain('has_milestones');
     expect(TABLE_SPECS.block_templates.sqliteColumns).toContain('color');
     expect(TABLE_SPECS.mode_blocks.sqliteColumns).toContain('color');
@@ -1176,14 +1177,28 @@ describe('Offline-first LWW sync engine', () => {
 
     const remoteGoal = sqliteRowToRemote(
       'goals',
-      ['g-1', null, 'Workout App', 'a-1', 'Work', 'minutes', 300, '2027-01-15', 1700000000000, 0, 1000, null],
+      ['g-1', null, 'Workout App', 'a-1', 'Work', 'minutes', 300, '2027-01-15', 1700000000000, 2, 0, 1000, null],
       'user-1',
     );
     expect(remoteGoal.target_date).toBe('2027-01-15');
     expect(remoteGoal.completed_at).toBe(1700000000000);
+    expect(remoteGoal.sort_order).toBe(2);
     const backGoal = remoteRowToSqliteParams('goals', remoteGoal);
     expect(backGoal[TABLE_SPECS.goals.sqliteColumns.indexOf('target_date')]).toBe('2027-01-15');
     expect(backGoal[TABLE_SPECS.goals.sqliteColumns.indexOf('completed_at')]).toBe(1700000000000);
+    expect(backGoal[TABLE_SPECS.goals.sqliteColumns.indexOf('sort_order')]).toBe(2);
+    const fallbackSort = remoteRowToSqliteParams('goals', { ...remoteGoal, sort_order: undefined });
+    expect(fallbackSort[TABLE_SPECS.goals.sqliteColumns.indexOf('sort_order')]).toBe(0);
+  });
+
+  test('v5 Postgres migration adds goals.sort_order with index and backfill', () => {
+    const sql = readFileSync(
+      join(import.meta.dir, '..', 'supabase', 'migrations', '20261227150556_v5_goal_sort_order.sql'),
+      'utf8',
+    ).toLowerCase();
+    expect(sql).toContain('add column if not exists sort_order integer not null default 0');
+    expect(sql).toContain('idx_goals_user_sort');
+    expect(sql).toContain('row_number() over');
   });
 
   test('v4 Postgres migration drops goal_milestones, adds SMART goal columns, block color checks, and security invoker triggers', () => {

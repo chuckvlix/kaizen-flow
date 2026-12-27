@@ -185,8 +185,36 @@ export async function migrateDb(db: DbAdapter): Promise<void> {
         v4Commands.push({ sql: `ALTER TABLE ${table} ADD COLUMN color TEXT NOT NULL DEFAULT 'default'` });
       }
     }
-    v4Commands.push({ sql: `PRAGMA user_version = ${SCHEMA_VERSION}` });
+    v4Commands.push({ sql: 'PRAGMA user_version = 4' });
     await db.transaction(v4Commands);
+  }
+
+  if (currentVersion < 5) {
+    const v5Commands: SQLCommand[] = [];
+    const goalCols = await getTableColumns(db, 'goals');
+    if (!goalCols.has('sort_order')) {
+      v5Commands.push({ sql: 'ALTER TABLE goals ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0' });
+    }
+    v5Commands.push({
+      sql: 'CREATE INDEX IF NOT EXISTS idx_goals_sort ON goals(sort_order, updated_at)',
+    });
+    await db.transaction(v5Commands);
+
+    const existingGoals = await db.query(
+      `SELECT id, sort_order FROM goals WHERE deleted_at IS NULL ORDER BY updated_at ASC, id ASC`,
+    );
+    const hasCustomOrder = existingGoals.rows.some((r) => asNumber(r[1], 0) !== 0);
+    const backfillCommands: SQLCommand[] = [];
+    if (!hasCustomOrder) {
+      existingGoals.rows.forEach((row, idx) => {
+        backfillCommands.push({
+          sql: `UPDATE goals SET sort_order = ? WHERE id = ?`,
+          params: [idx, asString(row[0])],
+        });
+      });
+    }
+    backfillCommands.push({ sql: `PRAGMA user_version = ${SCHEMA_VERSION}` });
+    await db.transaction(backfillCommands);
   }
 }
 
