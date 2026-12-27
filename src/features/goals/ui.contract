@@ -91,7 +91,7 @@ component GoalsScreen
                             row align-items="center" gap=6 padding="6px 10px" border-radius=8 background-color="surface.subtle"
                               image "symbol:pencil" aria-hidden=true color="text.primary"
                               text t("goals.editBtn") font-size="0.75rem" font-weight=500 color="text.primary"
-                        text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary"
+                        text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary" overflow-wrap="break-word"
                         StatBar(label=t("goals.thisWeek"), value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
                         row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                           text g.totalEffortLabel font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary" testId=`goal-effort-${g.id}`
@@ -115,7 +115,7 @@ component GoalsScreen
                             link href=path("editGoal", g.id) aria-label=t("goals.editAria", title=g.title) testId=`edit-goal-${g.id}`
                               row align-items="center" justify-content="center" padding=6 border-radius=8 background-color="surface.card"
                                 image "symbol:pencil" color="text.primary"
-                          text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+                          text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary" overflow-wrap="break-word"
                           text g.totalEffortLabel font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                           if g.deadlineLabel != ""
                             text g.deadlineLabel font-family="JetBrains Mono" font-size="0.75rem" color=(g.isOverdue ? "signal.red" : "text.secondary")

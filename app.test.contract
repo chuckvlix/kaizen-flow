@@ -43,9 +43,11 @@ test "starter workday schedule and habits load after sign in"
   expect text "active-mode-name" == "Workday"
   expect text "day-label" == "Today"
   expect state todayView.blocks.length == 4
+  expect tree has "add-block"
+  expect text "add-block" == "Block"
   expect state todayView.blocks.0 .title == "Deep Work"
   expect state todayView.blocks.0 .goalId == ""
-  expect state todayView.blocks.0 .nextMilestone == ""
+  expect state todayView.blocks.0 .targetDateLabel == ""
   expect state todayView.habits.length == 3
   expect state todayView.weeklyGoalPercent == 0
 
@@ -167,7 +169,7 @@ test "past shutdown activates soft shutdown and guards overtime blocks"
   expect state todayView.isShutdownClosed == true
   expect tree has "shutdown-closed-banner"
 
-test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
+test "goals tab manages areas CRUD, SMART goal modal editing, deadlines, and completion"
   epoch "2026-12-16T14:00:00Z"
   time-zone "UTC"
   clock data
@@ -179,6 +181,7 @@ test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
   tap "tab-goals"
   clock data
   clock settle
+  expect text "add-goal" == "Goal"
   expect state goalsView.goals.length == 3
   expect state goalsView.areas.length == 4
   expect tree has "goals-list-col"
@@ -201,52 +204,48 @@ test "goals tab manages areas CRUD, milestone due dates, editing, and new goals"
   tap "Delete Creative"
   clock data
   expect state goalsView.areas.length == 4
-  tap "Ship Core Product MVP"
+  tap "Edit Ship Core Product MVP"
   clock settle
-  tap "Complete Define core workflow & data model"
-  clock data
-  type "new-milestone-input" "Launch web preview"
-  type "new-milestone-date" "2027-01-15"
-  tap "add-milestone-btn"
-  clock data
-  expect state goalsView.goals.0 .nextMilestone == "Build first working prototype"
-  expect state goalsView.goals.0 .milestones.length == 4
-  expect state goalsView.goals.0 .milestones.3 .dueDate == "2027-01-15"
-  tap "Edit Launch web preview"
-  clock settle
-  type "edit-milestone-title" "Launch beta preview"
-  tap "clear-milestone-date"
-  tap "save-milestone-btn"
+  expect tree has "goal-target-date-input"
+  type "goal-target-date-input" "2027-01-15"
+  tap "goal-form-save"
   clock data
   clock settle
-  expect state goalsView.goals.0 .milestones.3 .title == "Launch beta preview"
-  expect state goalsView.goals.0 .milestones.3 .dueDate == ""
-  tap "goal-detail-back"
-  clock settle
+  expect tree has "add-goal"
+  expect state goalsView.goals.0 .targetDate == "2027-01-15"
   tap "add-goal"
   clock settle
   type "goal-title-input" "Spanish Practice"
   type "goal-unit-select" "minutes"
   type "goal-target-input" "180"
-  type "goal-milestones-select" "no"
+  type "goal-target-date-input" "2027-02-01"
   tap "goal-form-save"
   clock data
   clock settle
   expect state goalsView.goals.length == 4
   expect state goalsView.goals.3 .title == "Spanish Practice"
+  expect state goalsView.goals.3 .targetDate == "2027-02-01"
   tap "add-goal"
   clock settle
   type "goal-title-input" "Mobility Sessions"
   type "goal-unit-select" "sessions"
   expect tree has "goal-sessions-select"
   type "goal-sessions-select" "5"
-  type "goal-milestones-select" "no"
   tap "goal-form-save"
   clock data
   clock settle
   expect state goalsView.goals.length == 5
   expect state goalsView.goals.4 .targetUnit == "sessions"
   expect state goalsView.goals.4 .weeklyTarget == 5
+  tap "Edit Spanish Practice"
+  clock settle
+  tap "goal-complete-toggle-btn"
+  clock data
+  clock settle
+  expect tree has "completed-goals-section"
+  expect state goalsView.goals.length == 4
+  expect state goalsView.completedGoals.length == 1
+  expect state goalsView.completedGoals.0 .title == "Spanish Practice"
 
 test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits habits via 1-7 select"
   epoch "2026-12-16T14:00:00Z"
@@ -260,22 +259,27 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   tap "tab-modes"
   clock data
   clock settle
+  expect text "add-mode" == "Mode"
   expect state modesView.modes.length == 2
   expect state modesView.templates.length == 7
   expect tree has "manage-templates-card"
   expect tree missing "new-template-goal"
   type "new-template-title" "Light Study"
+  type "new-template-color" "sage"
   tap "add-template-btn"
   clock data
   expect state modesView.templates.length == 8
+  expect state modesView.templates.7 .color == "sage"
   tap "Edit Light Study"
   clock settle
   type "edit-template-title" "Light Study Core"
+  type "edit-template-color" "steel"
   tap "save-template-btn"
   clock data
   clock settle
   expect tree missing "save-template-btn"
   expect state modesView.templates.7 .title == "Light Study Core"
+  expect state modesView.templates.7 .color == "steel"
   type "new-template-title" "Unused Activity"
   tap "add-template-btn"
   clock data
@@ -393,6 +397,18 @@ test "kaizen tab summarizes weekly friction and saves reflection across reload"
   tap "tab-kaizen"
   clock data
   clock settle
+  expect tree has "kaizen-trend-card"
+  expect tree has "kaizen-trend-svg"
+  expect state kaizenView.trend.windowWeeks == 4
+  expect state kaizenView.trend.points.length == 4
+  tap "kaizen-win-12"
+  clock data
+  expect state kaizenView.trend.windowWeeks == 12
+  expect state kaizenView.trend.points.length == 12
+  tap "kaizen-win-24"
+  clock data
+  expect state kaizenView.trend.windowWeeks == 24
+  expect state kaizenView.trend.points.length == 24
   expect state kaizenView.partialBlocks == 1
   expect state kaizenView.frictions.0 .tag == "low_energy"
   type "kaizen-keep-input" "Deep Work worked well"
@@ -468,9 +484,7 @@ test "archiving a goal pops back and keeps its area protected from deletion"
   clock data
   clock settle
   expect state goalsView.goals.length == 3
-  tap "Ship Core Product MVP"
-  clock settle
-  tap "edit-goal"
+  tap "Edit Ship Core Product MVP"
   clock settle
   type "goal-target-input" "0"
   tap "goal-archive-btn"
