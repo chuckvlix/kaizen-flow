@@ -27,6 +27,8 @@ shape GoalListItem
   completed: bool
   completedDateLabel: string
   totalEffortLabel: string
+  prevId: string
+  nextId: string
 
 shape GoalsView
   weekStartKey: string
@@ -45,14 +47,34 @@ component GoalsScreen
     errorText: string
     onAddArea: action
     onDeleteArea: action
+    onReorderGoal: action
     onReload: action
   state newAreaName = ""
+  state dragHoverGoalId = ""
   action editNewArea(v: string)
     newAreaName = v
   action submitNewArea
     if newAreaName.trim() != ""
       onAddArea(newAreaName)
       newAreaName = ""
+  action moveGoalUp(id: string, prevId: string)
+    if prevId != ""
+      onReorderGoal(id, prevId)
+  action moveGoalDown(id: string, nextId: string)
+    if nextId != ""
+      onReorderGoal(id, nextId)
+  action onDragEnterGoal(targetId: string, e: DragEvent)
+    dragHoverGoalId = targetId
+  action onDragLeaveGoal(targetId: string, e: DragEvent)
+    if dragHoverGoalId == targetId
+      dragHoverGoalId = ""
+  action onDropGoal(targetId: string, e: DragEvent)
+    dragHoverGoalId = ""
+    match e.items.at(0)
+      case some(it)
+        onReorderGoal(it.data, targetId)
+      case none
+        dragHoverGoalId = ""
   view
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
@@ -83,14 +105,21 @@ component GoalsScreen
                 else
                   row flex-wrap="wrap" align-items="stretch" gap=16
                     for g in view.goals key=g.id
-                      column flex="1 1 280px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color="border.subtle" testId=`goal-card-${g.id}`
+                      column flex="1 1 280px" min-width=0 padding=20 gap=12 background-color="surface.card" border-radius=20 border-width=1 border-style="solid" border-color=(dragHoverGoalId == g.id ? "border.strong" : "border.subtle") draggable=true dataTransfer=DataTransfer(text=g.title, type="x-exact/goal", data=g.id) drop=onDropGoal(g.id) dropAccept="x-exact/goal" dropReject=[g.id] dragenter=onDragEnterGoal(g.id) dragleave=onDragLeaveGoal(g.id) testId=`goal-card-${g.id}`
                         row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
-                          row padding="4px 8px" border-radius=999 background-color="surface.subtle"
-                            text g.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
-                          link href=path("editGoal", g.id) aria-label=t("goals.editAria", title=g.title) testId=`edit-goal-${g.id}`
-                            row align-items="center" gap=6 padding="6px 10px" border-radius=8 background-color="surface.subtle"
-                              image "symbol:pencil" aria-hidden=true color="text.primary"
-                              text t("goals.editBtn") font-size="0.75rem" font-weight=500 color="text.primary"
+                          row align-items="center" gap=6
+                            image "symbol:reorder" aria-hidden=true color="text.muted"
+                            row padding="4px 8px" border-radius=999 background-color="surface.subtle"
+                              text g.areaLabel font-size="0.75rem" font-weight=500 color="text.primary"
+                          row align-items="center" gap=4 flex-wrap="wrap"
+                            button press=moveGoalUp(g.id, g.prevId) disabled=(busy or g.prevId == "") appearance="none" min-width=32 min-height=32 padding="4px 8px" border-radius=8 background-color="surface.subtle" aria-label=t("goals.moveUpAria", title=g.title) testId=`move-goal-up-${g.id}`
+                              text "↑" font-size="0.875rem" font-weight=600 color=(g.prevId == "" ? "text.muted" : "text.primary")
+                            button press=moveGoalDown(g.id, g.nextId) disabled=(busy or g.nextId == "") appearance="none" min-width=32 min-height=32 padding="4px 8px" border-radius=8 background-color="surface.subtle" aria-label=t("goals.moveDownAria", title=g.title) testId=`move-goal-down-${g.id}`
+                              text "↓" font-size="0.875rem" font-weight=600 color=(g.nextId == "" ? "text.muted" : "text.primary")
+                            link href=path("editGoal", g.id) aria-label=t("goals.editAria", title=g.title) testId=`edit-goal-${g.id}`
+                              row align-items="center" gap=6 padding="6px 10px" border-radius=8 background-color="surface.subtle"
+                                image "symbol:pencil" aria-hidden=true color="text.primary"
+                                text t("goals.editBtn") font-size="0.75rem" font-weight=500 color="text.primary"
                         text g.title font-family="Plus Jakarta Sans" font-weight=600 font-size="1.125rem" color="text.primary" overflow-wrap="break-word"
                         StatBar(label=t("goals.thisWeek"), value=`${g.earnedLabel} / ${g.targetLabel}`, fraction=g.ratio, tint=some("surface.obsidian"))
                         row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
@@ -193,6 +222,7 @@ component GoalFormSheet
     onSubmitUpdate: action
     onToggleComplete: action
     onArchive: action
+    onDelete: action
     onCancel: action
   state title = initialTitle
   state areaId = (initialAreaId != "" ? initialAreaId : match areas.at(0) { case some(a) => a.id, case none => "" })
@@ -200,6 +230,7 @@ component GoalFormSheet
   state targetText = (initialUnit == "minutes" ? `${initialTarget}` : "180")
   state sessionTargetText = (initialUnit == "sessions" ? (initialTarget < 1 ? "1" : initialTarget > 7 ? "7" : `${round(initialTarget)}`) : "3")
   state targetDate = initialTargetDate
+  derive deleteDialogId = `delete-goal-confirm-${route}`
   derive activeTargetText = (targetUnit == "sessions" ? sessionTargetText : targetText)
   derive parsedTarget = match parseNumber(activeTargetText) { case some(n) => round(n), case none => 0 }
   derive invalid = busy or title.trim() == "" or areaId == "" or parsedTarget < 1 or (targetUnit == "sessions" and parsedTarget > 7)
@@ -226,6 +257,10 @@ component GoalFormSheet
     onToggleComplete(goalId, not initialCompleted)
   action archiveGoal
     onArchive(goalId)
+  action openDeleteConfirm
+    showModal(deleteDialogId)
+  action confirmDelete
+    onDelete(goalId)
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`goal-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -277,9 +312,17 @@ component GoalFormSheet
           section
             button press=toggleComplete disabled=busy testId="goal-complete-toggle-btn"
               text (initialCompleted ? t("goalForm.reopenGoal") : t("goalForm.markCompleted"))
-            button press=archiveGoal destructive=true disabled=busy testId="goal-archive-btn"
+            button press=archiveGoal disabled=busy testId="goal-archive-btn"
               text t("goalForm.archive")
+            button press=openDeleteConfirm destructive=true disabled=busy testId="goal-delete-btn"
+              text t("goalForm.delete")
         if errorText != ""
           section
             row
               text errorText color="signal.red" testId="goal-form-error"
+      dialog id=deleteDialogId role="alertdialog" aria-label=t("goalForm.deleteConfirmTitle")
+        text t("goalForm.deleteConfirmMsg", title=initialTitle)
+        button press=confirmDelete commandfor=deleteDialogId command="close" destructive=true testId="confirm-delete-goal"
+          text t("goalForm.confirmDelete")
+        button commandfor=deleteDialogId command="close" testId="cancel-delete-goal"
+          text t("common.cancel")

@@ -8,10 +8,12 @@ import {
   createGoal,
   createGoalArea,
   deleteGoalArea,
+  deleteGoalById,
   getGoalLifetimeEfforts,
   getWeeklyOverview,
   listGoalAreas,
   listGoals,
+  reorderGoals,
   setGoalCompleted,
   updateGoal,
   updateGoalArea,
@@ -75,6 +77,8 @@ export const goalsSources: Pick<
   | 'saveGoalEdit'
   | 'toggleGoalCompleteItem'
   | 'archiveGoalItem'
+  | 'deleteGoalItem'
+  | 'reorderGoalItem'
   | 'createAreaItem'
   | 'renameAreaItem'
   | 'deleteAreaItem'
@@ -146,6 +150,10 @@ export const goalsSources: Pick<
         };
 
         const nonArchived = goals.filter((g) => !g.archived);
+        const activeGoals = nonArchived.filter((g) => g.completed_at === null);
+        const completed = nonArchived
+          .filter((g) => g.completed_at !== null)
+          .sort((a, b) => (b.completed_at ?? 0) - (a.completed_at ?? 0));
 
         return {
           weekStartKey,
@@ -159,11 +167,16 @@ export const goalsSources: Pick<
               canDelete: goalCount === 0 && templateCount === 0,
             };
           }),
-          goals: nonArchived.filter((g) => g.completed_at === null).map(mapGoalItem),
-          completedGoals: nonArchived
-            .filter((g) => g.completed_at !== null)
-            .sort((a, b) => (b.completed_at ?? 0) - (a.completed_at ?? 0))
-            .map(mapGoalItem),
+          goals: activeGoals.map((g, idx) => ({
+            ...mapGoalItem(g),
+            prevId: idx > 0 ? activeGoals[idx - 1].id : '',
+            nextId: idx < activeGoals.length - 1 ? activeGoals[idx + 1].id : '',
+          })),
+          completedGoals: completed.map((g) => ({
+            ...mapGoalItem(g),
+            prevId: '',
+            nextId: '',
+          })),
         };
       });
     } catch (err) {
@@ -292,6 +305,26 @@ export const goalsSources: Pick<
       return { ok: true, error: '' };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'Could not archive goal.' };
+    }
+  },
+
+  deleteGoalItem: async ([goalId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    try {
+      await useDb(storage, (db) => deleteGoalById(db, goalId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not delete goal.' };
+    }
+  },
+
+  reorderGoalItem: async ([sourceGoalId, targetGoalId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    try {
+      await useDb(storage, (db) => reorderGoals(db, sourceGoalId, targetGoalId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not reorder goals.' };
     }
   },
 

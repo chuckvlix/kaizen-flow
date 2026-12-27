@@ -51,6 +51,8 @@ shape HabitConfigItem
   id: string
   title: string
   weeklyTargetDays: number
+  prevId: string
+  nextId: string
 
 shape ModesView
   modes: ModeConfigItem[]
@@ -91,9 +93,11 @@ component ModesScreen
     onDeleteTemplate: action
     onAddHabit: action
     onArchiveHabit: action
+    onReorderHabit: action
     onReload: action
   state habitTitle = ""
   state habitTargetText = "5"
+  state dragHoverHabitId = ""
   state tplTitle = ""
   state tplAreaId = ""
   state tplIsRestText = "no"
@@ -123,6 +127,24 @@ component ModesScreen
       onAddHabit(habitTitle, habitTarget)
       habitTitle = ""
       habitTargetText = "5"
+  action moveHabitUp(id: string, prevId: string)
+    if prevId != ""
+      onReorderHabit(id, prevId)
+  action moveHabitDown(id: string, nextId: string)
+    if nextId != ""
+      onReorderHabit(id, nextId)
+  action onDragEnterHabit(targetId: string, e: DragEvent)
+    dragHoverHabitId = targetId
+  action onDragLeaveHabit(targetId: string, e: DragEvent)
+    if dragHoverHabitId == targetId
+      dragHoverHabitId = ""
+  action onDropHabit(targetId: string, e: DragEvent)
+    dragHoverHabitId = ""
+    match e.items.at(0)
+      case some(it)
+        onReorderHabit(it.data, targetId)
+      case none
+        dragHoverHabitId = ""
   view
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
@@ -161,15 +183,21 @@ component ModesScreen
                     text t("modes.habitsActive", count=view.habits.length) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
                   column gap=8
                     for h in view.habits key=h.id
-                      row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`habit-row-${h.id}`
+                      row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color=(dragHoverHabitId == h.id ? "border.strong" : "border.subtle") draggable=true dataTransfer=DataTransfer(text=h.title, type="x-exact/habit", data=h.id) drop=onDropHabit(h.id) dropAccept="x-exact/habit" dropReject=[h.id] dragenter=onDragEnterHabit(h.id) dragleave=onDragLeaveHabit(h.id) testId=`habit-row-${h.id}`
+                        image "symbol:reorder" aria-hidden=true color="text.muted"
                         column flex="1 1 10rem" min-width=0 gap=4
                           text h.title font-size="0.875rem" font-weight=500 color="text.primary"
                           text (h.weeklyTargetDays == 1 ? t("modes.habitTargetOne", count=h.weeklyTargetDays) : t("modes.habitTargetMany", count=h.weeklyTargetDays)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
-                        link href=path("editHabit", h.id) aria-label=t("modes.editHabitAria", title=h.title) testId=`edit-habit-${h.id}`
-                          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
-                            image "symbol:pencil" color="text.primary"
-                        button press=onArchiveHabit(h.id) disabled=busy destructive=true aria-label=t("modes.archiveHabitAria", title=h.title)
-                          image "symbol:delete"
+                        row align-items="center" gap=4 flex-wrap="wrap"
+                          button press=moveHabitUp(h.id, h.prevId) disabled=(busy or h.prevId == "") appearance="none" min-width=32 min-height=32 padding="4px 8px" border-radius=8 background-color="surface.subtle" aria-label=t("modes.moveHabitUpAria", title=h.title) testId=`move-habit-up-${h.id}`
+                            text "↑" font-size="0.875rem" font-weight=600 color=(h.prevId == "" ? "text.muted" : "text.primary")
+                          button press=moveHabitDown(h.id, h.nextId) disabled=(busy or h.nextId == "") appearance="none" min-width=32 min-height=32 padding="4px 8px" border-radius=8 background-color="surface.subtle" aria-label=t("modes.moveHabitDownAria", title=h.title) testId=`move-habit-down-${h.id}`
+                            text "↓" font-size="0.875rem" font-weight=600 color=(h.nextId == "" ? "text.muted" : "text.primary")
+                          link href=path("editHabit", h.id) aria-label=t("modes.editHabitAria", title=h.title) testId=`edit-habit-${h.id}`
+                            row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
+                              image "symbol:pencil" color="text.primary"
+                          button press=onArchiveHabit(h.id) disabled=busy destructive=true aria-label=t("modes.archiveHabitAria", title=h.title)
+                            image "symbol:delete"
                   row flex-wrap="wrap" gap=8 align-items="center"
                     input value=habitTitle input=editHabitTitle placeholder=t("modes.newHabitPlaceholder") aria-label=t("modes.newHabitAria") flex="2 1 11rem" min-width=0 testId="new-habit-input"
                     select value=habitTargetText change=editHabitTarget aria-label=t("modes.habitTargetAria") testId="new-habit-target"

@@ -17,6 +17,7 @@ import {
   listDayModes,
   listGoalAreas,
   listHabits,
+  reorderHabits,
   updateBlockTemplate,
   updateDayMode,
   updateHabit,
@@ -58,6 +59,7 @@ export const modesSources: Pick<
   | 'createHabitItem'
   | 'editHabitItem'
   | 'removeHabitItem'
+  | 'reorderHabitItem'
 > = {
   loadModesView: async ([locale, _nowMs], store, storage) => {
     if (!getStoredSession(store)) {
@@ -137,13 +139,16 @@ export const modesSources: Pick<
             id: a.id,
             name: a.name,
           })),
-          habits: habits
-            .filter((h) => !h.archived)
-            .map((h) => ({
+          habits: (() => {
+            const activeHabits = habits.filter((h) => !h.archived);
+            return activeHabits.map((h, idx) => ({
               id: h.id,
               title: h.title,
               weeklyTargetDays: h.weekly_target_days,
-            })),
+              prevId: idx > 0 ? activeHabits[idx - 1].id : '',
+              nextId: idx < activeHabits.length - 1 ? activeHabits[idx + 1].id : '',
+            }));
+          })(),
         };
       });
     } catch (err) {
@@ -473,5 +478,15 @@ export const modesSources: Pick<
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     await useDb(storage, (db) => archiveHabit(db, habitId, nowMs));
     return { ok: true, error: '' };
+  },
+
+  reorderHabitItem: async ([sourceHabitId, targetHabitId, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    try {
+      await useDb(storage, (db) => reorderHabits(db, sourceHabitId, targetHabitId, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not reorder habits.' };
+    }
   },
 };
