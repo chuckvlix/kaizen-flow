@@ -125,7 +125,7 @@
   "shutdown.title": "Guided Shutdown",
   "shutdown.closeDayAria": "Close Day",
   "shutdown.dayMode": "Day Mode",
-  "shutdown.footer": "Move open blocks to tomorrow or release them without guilt. Your goals stay intact.",
+  "shutdown.footer": "Move open blocks to tomorrow or release them without guilt. Goals stay intact.",
   "shutdown.allClear": "All productive blocks resolved. Ready to rest.",
   "shutdown.moveTomorrow": "Move to Tomorrow",
   "shutdown.release": "Release",

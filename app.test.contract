@@ -186,6 +186,7 @@ test "goals tab manages areas CRUD, SMART goal modal editing, deadlines, and com
   expect state goalsView.areas.length == 4
   expect tree has "goals-list-col"
   expect tree has "manage-areas-card"
+  expect text "goals-section-title" == "SMART Goals"
   type "new-area-input" "Hobbies"
   tap "add-area-btn"
   clock data
@@ -246,6 +247,28 @@ test "goals tab manages areas CRUD, SMART goal modal editing, deadlines, and com
   expect state goalsView.goals.length == 4
   expect state goalsView.completedGoals.length == 1
   expect state goalsView.completedGoals.0 .title == "Spanish Practice"
+  tap "add-goal"
+  clock settle
+  type "goal-title-input" "Temp Mistake Goal"
+  tap "goal-form-save"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 5
+  tap "Edit Temp Mistake Goal"
+  clock settle
+  tap "goal-delete-btn"
+  clock settle
+  expect tree has "confirm-delete-goal"
+  tap "confirm-delete-goal"
+  clock data
+  clock settle
+  expect state goalsView.goals.length == 4
+  tap "Move Learn Systems Design up"
+  clock data
+  expect state goalsView.goals.0 .title == "Learn Systems Design"
+  tap "tab-today"
+  clock data
+  expect state todayView.weeklyGoals.0 .title == "Learn Systems Design"
 
 test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits habits via 1-7 select"
   epoch "2026-12-16T14:00:00Z"
@@ -376,6 +399,12 @@ test "modes tab prevents overlapping blocks, allows adjacent blocks, and edits h
   clock settle
   expect state modesView.habits.3 .title == "Read 15 pages"
   expect state modesView.habits.3 .weeklyTargetDays == 6
+  tap "Move 10-min Mobility up"
+  clock data
+  expect state modesView.habits.0 .title == "10-min Mobility"
+  tap "tab-today"
+  clock data
+  expect state todayView.habits.0 .title == "10-min Mobility"
 
 test "kaizen tab summarizes weekly friction and saves reflection across reload"
   epoch "2026-12-16T14:00:00Z"

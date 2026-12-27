@@ -87,7 +87,7 @@ component GoalsScreen
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap" padding="12px 16px" background-color="surface.card" border-radius=16 border-width=1 border-style="solid" border-color="border.subtle"
             column gap=4 min-width=0 flex="1 1 12rem"
-              text t("goals.weeklyFocus") font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary"
+              text t("goals.weeklyFocus") font-family="Plus Jakarta Sans" font-weight=600 font-size="1rem" color="text.primary" testId="goals-section-title"
               text t("goals.weekSubtitle", week=view.weekStartKey) font-size="0.8125rem" color="text.secondary"
             text (view.goals.length == 1 ? t("goals.countOne", count=view.goals.length) : t("goals.countMany", count=view.goals.length)) font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color="text.secondary"
           if failedRead
