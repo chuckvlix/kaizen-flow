@@ -24,6 +24,7 @@ import {
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { formatMinute } from '../../domain/dates.ts';
+import { normalizeBlockColor } from '../../domain/types.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
 import {
   categoryLabel,
@@ -107,6 +108,7 @@ export const modesSources: Pick<
                   title: b.title,
                   category: b.category,
                   categoryLabel: categoryLabel(b.category, locale),
+                  color: b.color,
                   areaLabel,
                   isRest,
                   startMinute: b.start_minute,
@@ -125,6 +127,7 @@ export const modesSources: Pick<
               title: tpl.title,
               areaId: tpl.area_id,
               areaName: areaNameById.get(tpl.area_id) ?? '',
+              color: tpl.color,
               isRest: tpl.is_rest,
               usageCount,
               canDelete: usageCount === 0,
@@ -221,7 +224,7 @@ export const modesSources: Pick<
     }
   },
 
-  createBlockTemplateItem: async ([title, areaId, isRest, locale, nowMs], store, storage) => {
+  createBlockTemplateItem: async ([title, areaId, isRest, rawColor, locale, nowMs], store, storage) => {
     const session = getStoredSession(store);
     if (!session) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
@@ -229,7 +232,7 @@ export const modesSources: Pick<
     if (!cleanTitle) {
       return {
         ok: false,
-        error: es ? 'Ingrese un título para la actividad.' : 'Enter an activity title.',
+        error: es ? 'Ingrese un título para el bloque de tiempo.' : 'Enter a time block title.',
       };
     }
     if (!areaId.trim()) {
@@ -246,6 +249,7 @@ export const modesSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             isRest,
+            color: normalizeBlockColor(rawColor),
             goalId: null,
           },
           nowMs,
@@ -257,19 +261,19 @@ export const modesSources: Pick<
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : (es ? 'No se pudo crear la actividad.' : 'Could not create activity.'),
+        error: err instanceof Error ? err.message : (es ? 'No se pudo crear el bloque de tiempo.' : 'Could not create time block.'),
       };
     }
   },
 
-  editBlockTemplateItem: async ([templateId, title, areaId, isRest, locale, nowMs], store, storage) => {
+  editBlockTemplateItem: async ([templateId, title, areaId, isRest, rawColor, locale, nowMs], store, storage) => {
     if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
     const es = isSpanishLocale(locale);
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       return {
         ok: false,
-        error: es ? 'Ingrese un título para la actividad.' : 'Enter an activity title.',
+        error: es ? 'Ingrese un título para el bloque de tiempo.' : 'Enter a time block title.',
       };
     }
     if (!areaId.trim()) {
@@ -287,6 +291,7 @@ export const modesSources: Pick<
             title: cleanTitle,
             areaId: areaId.trim(),
             isRest,
+            color: normalizeBlockColor(rawColor),
             goalId: null,
           },
           nowMs,
@@ -296,7 +301,7 @@ export const modesSources: Pick<
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : (es ? 'No se pudo actualizar la actividad.' : 'Could not update activity.'),
+        error: err instanceof Error ? err.message : (es ? 'No se pudo actualizar el bloque de tiempo.' : 'Could not update time block.'),
       };
     }
   },
@@ -312,13 +317,13 @@ export const modesSources: Pick<
         return {
           ok: false,
           error: es
-            ? `No se puede eliminar esta actividad porque está en uso en ${err.blockCount} ${err.blockCount === 1 ? 'bloque' : 'bloques'} de modo.`
-            : `Cannot delete this activity because ${err.blockCount} day mode ${err.blockCount === 1 ? 'block still uses' : 'blocks still use'} it.`,
+            ? `No se puede eliminar este bloque de tiempo porque está en uso en ${err.blockCount} ${err.blockCount === 1 ? 'bloque' : 'bloques'} de modo.`
+            : `Cannot delete this time block because ${err.blockCount} day mode ${err.blockCount === 1 ? 'block still uses' : 'blocks still use'} it.`,
         };
       }
       return {
         ok: false,
-        error: err instanceof Error ? err.message : (es ? 'No se pudo eliminar la actividad.' : 'Could not delete activity.'),
+        error: err instanceof Error ? err.message : (es ? 'No se pudo eliminar el bloque de tiempo.' : 'Could not delete time block.'),
       };
     }
   },
@@ -335,7 +340,7 @@ export const modesSources: Pick<
     if (!cleanTemplateId) {
       return {
         ok: false,
-        error: es ? 'Seleccione una actividad del catálogo.' : 'Choose an activity from the catalog.',
+        error: es ? 'Seleccione un bloque de tiempo del catálogo.' : 'Choose a time block from the catalog.',
       };
     }
     const startMinute = parseTimeText(startText);

@@ -8,6 +8,7 @@ import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { addDays, getIsoWeekStart } from '../../domain/dates.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
 import {
+  formatDueDateLabel,
   formatGoalTargetLabel,
   formatMinutesCompact,
   frictionLabel,
@@ -69,7 +70,7 @@ export const kaizenSources: Pick<Sources, 'loadKaizenView' | 'saveWeeklyReview'>
               g.target_unit === 'minutes' ? formatMinutesCompact(g.earned) : `${g.earned}`,
             targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
             ratio: g.ratio,
-            nextMilestone: g.next_milestone_title ?? '',
+            targetDateLabel: formatDueDateLabel(g.target_date, locale),
           })),
           habits: summary.habits.map((h) => ({
             habitId: h.habit_id,

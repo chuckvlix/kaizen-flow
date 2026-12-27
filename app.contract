@@ -1,6 +1,6 @@
 // Kaizen Flow: Root navigation, clock, theme/locale controls, and feature orchestration.
 use TodayScreen, BlockActionSheet, AddBlockSheet, ShutdownSheet, SwitchModeSheet, TodayView, Reply, Time, Viewport from "./src/features/today/ui.contract"
-use GoalsScreen, GoalDetailScreen, GoalFormSheet, EditAreaSheet, EditMilestoneSheet, GoalsView from "./src/features/goals/ui.contract"
+use GoalsScreen, GoalFormSheet, EditAreaSheet, GoalsView from "./src/features/goals/ui.contract"
 use ModesScreen, ModeDetailScreen, AddModeSheet, EditHabitSheet, EditModeBlockSheet, EditBlockTemplateSheet, ModesView from "./src/features/modes/ui.contract"
 use KaizenScreen, KaizenView from "./src/features/kaizen/ui.contract"
 use LoginScreen, AccountView from "./src/features/account/ui.contract"
@@ -24,8 +24,6 @@ routes nav
   tab goals "/goals"
     addGoal "/goals/add"
     editArea "/goals/areas/:id"
-    goalDetail "/goals/:id"
-    editMilestone "/goals/:id/milestone/:milestoneId"
     editGoal "/goals/:id/edit"
   tab kaizen "/kaizen"
   tab modes "/modes"
@@ -76,14 +74,11 @@ component KaizenFlow
   // Goals mutations
   mutation goalCreated as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterGoalCreated
   mutation goalEdited as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterGoalEdited
+  mutation goalCompleted as shape Reply queue refreshes goalsView, todayView, kaizenView, accountView then afterGoalCompleted
   mutation goalArchived as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterGoalArchived
   mutation areaCreated as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterAreaCreated
   mutation areaEdited as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterAreaEdited
   mutation areaDeleted as shape Reply queue refreshes goalsView, todayView, modesView, kaizenView, accountView then afterAreaDeleted
-  mutation milestoneAdded as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneAdded
-  mutation milestoneEdited as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneEdited
-  mutation milestoneToggled as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneToggled
-  mutation milestoneDeleted as shape Reply queue refreshes goalsView, todayView, accountView then afterMilestoneDeleted
 
   // Modes & Habits mutations
   mutation modeCreated as shape Reply queue refreshes modesView, todayView, accountView then afterModeCreated
@@ -108,8 +103,8 @@ component KaizenFlow
   mutation syncedNow as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSyncedNow
   mutation signedOut as shape Reply queue refreshes accountView, todayView, goalsView, modesView, kaizenView then afterSignedOut
 
-  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalArchived) or pending(areaEdited) or pending(milestoneEdited) or pending(modeCreated) or pending(templateEdited) or pending(modeBlockEdited) or pending(habitEdited)
-  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(milestoneAdded) or pending(milestoneToggled) or pending(milestoneDeleted) or pending(modeEdited) or pending(modeDeleted) or pending(templateCreated) or pending(templateDeleted) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
+  derive anySheetBusy = pending(blockUpdated) or pending(blockRescheduled) or pending(blockMoved) or pending(blockCreated) or pending(modeChanged) or pending(shutdownDone) or pending(quickMoved) or pending(quickSkipped) or pending(goalCreated) or pending(goalEdited) or pending(goalCompleted) or pending(goalArchived) or pending(areaEdited) or pending(modeCreated) or pending(templateEdited) or pending(modeBlockEdited) or pending(habitEdited)
+  derive anyInlineBusy = pending(areaCreated) or pending(areaDeleted) or pending(modeEdited) or pending(modeDeleted) or pending(templateCreated) or pending(templateDeleted) or pending(modeBlockAdded) or pending(modeBlockDragged) or pending(modeBlockDeleted) or pending(habitCreated) or pending(habitArchived) or pending(reviewSaved)
   derive anySyncBusy = pending(signedIn) or pending(syncedNow) or pending(signedOut)
 
   task tick mount
@@ -200,11 +195,11 @@ component KaizenFlow
     sheetError = ""
     send blockMoved = moveBlock(blockId, targetDate, startText, endText, frictionTag, frictionNote, time.resolvedLocale, at)
 
-  action submitBlockCreate(title: string, category: string, startText: string, endText: string, goalId: string, isOvertime: bool, frictionTag: string, frictionNote: string)
+  action submitBlockCreate(title: string, category: string, color: string, startText: string, endText: string, goalId: string, isOvertime: bool, frictionTag: string, frictionNote: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send blockCreated = createAdHocBlock(selectedDate, title, category, startText, endText, goalId, isOvertime, frictionTag, frictionNote, time.resolvedLocale, at)
+    send blockCreated = createAdHocBlock(selectedDate, title, category, color, startText, endText, goalId, isOvertime, frictionTag, frictionNote, time.resolvedLocale, at)
 
   action pickMode(modeId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -231,17 +226,23 @@ component KaizenFlow
     send shutdownDone = finishShutdown(selectedDate, at)
 
   // Goals actions
-  action submitGoalCreate(title: string, areaId: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool)
+  action submitGoalCreate(title: string, areaId: string, targetUnit: string, weeklyTarget: number, targetDate: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send goalCreated = saveNewGoal(title, areaId, targetUnit, weeklyTarget, hasMilestones, at)
+    send goalCreated = saveNewGoal(title, areaId, targetUnit, weeklyTarget, targetDate, at)
 
-  action submitGoalEdit(goalId: string, title: string, areaId: string, targetUnit: string, weeklyTarget: number, hasMilestones: bool, archived: bool)
+  action submitGoalEdit(goalId: string, title: string, areaId: string, targetUnit: string, weeklyTarget: number, targetDate: string, archived: bool)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send goalEdited = saveGoalEdit(goalId, title, areaId, targetUnit, weeklyTarget, hasMilestones, archived, at)
+    send goalEdited = saveGoalEdit(goalId, title, areaId, targetUnit, weeklyTarget, targetDate, archived, at)
+
+  action submitGoalComplete(goalId: string, completed: bool)
+    let at = floor(time.epochAtZero + performanceNow())
+    now = performanceNow()
+    sheetError = ""
+    send goalCompleted = toggleGoalCompleteItem(goalId, completed, at)
 
   action submitAreaCreate(name: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -267,30 +268,6 @@ component KaizenFlow
     sheetError = ""
     send goalArchived = archiveGoalItem(goalId, at)
 
-  action addMilestone(goalId: string, title: string, dueDate: string)
-    let at = floor(time.epochAtZero + performanceNow())
-    now = performanceNow()
-    inlineError = ""
-    send milestoneAdded = createMilestone(goalId, title, dueDate, at)
-
-  action submitMilestoneEdit(milestoneId: string, title: string, dueDate: string)
-    let at = floor(time.epochAtZero + performanceNow())
-    now = performanceNow()
-    sheetError = ""
-    send milestoneEdited = editMilestoneItem(milestoneId, title, dueDate, at)
-
-  action toggleMilestone(milestoneId: string, completed: bool)
-    let at = floor(time.epochAtZero + performanceNow())
-    now = performanceNow()
-    inlineError = ""
-    send milestoneToggled = toggleMilestoneItem(milestoneId, completed, at)
-
-  action deleteMilestone(milestoneId: string)
-    let at = floor(time.epochAtZero + performanceNow())
-    now = performanceNow()
-    inlineError = ""
-    send milestoneDeleted = removeMilestoneItem(milestoneId, at)
-
   // Modes & Habits actions
   action submitModeCreate(name: string, shutdownText: string, weekdaysCsv: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -310,17 +287,17 @@ component KaizenFlow
     inlineError = ""
     send modeDeleted = removeDayMode(modeId, time.resolvedLocale, at)
 
-  action submitTemplateCreate(title: string, areaId: string, isRest: bool)
+  action submitTemplateCreate(title: string, areaId: string, isRest: bool, color: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     inlineError = ""
-    send templateCreated = createBlockTemplateItem(title, areaId, isRest, time.resolvedLocale, at)
+    send templateCreated = createBlockTemplateItem(title, areaId, isRest, color, time.resolvedLocale, at)
 
-  action submitTemplateEdit(templateId: string, title: string, areaId: string, isRest: bool)
+  action submitTemplateEdit(templateId: string, title: string, areaId: string, isRest: bool, color: string)
     let at = floor(time.epochAtZero + performanceNow())
     now = performanceNow()
     sheetError = ""
-    send templateEdited = editBlockTemplateItem(templateId, title, areaId, isRest, time.resolvedLocale, at)
+    send templateEdited = editBlockTemplateItem(templateId, title, areaId, isRest, color, time.resolvedLocale, at)
 
   action submitTemplateDelete(templateId: string)
     let at = floor(time.epochAtZero + performanceNow())
@@ -418,16 +395,11 @@ component KaizenFlow
   action afterGoalEdited
     handleSheetReply(goalEdited)
 
+  action afterGoalCompleted
+    handleSheetReply(goalCompleted)
+
   action afterGoalArchived
-    match goalArchived
-      case some(r)
-        if r.ok
-          sheetError = ""
-          nav = back(back(nav))
-        else
-          sheetError = r.error
-      case none
-        sheetError = t("common.saveError")
+    handleSheetReply(goalArchived)
 
   action afterModeCreated
     handleSheetReply(modeCreated)
@@ -451,18 +423,6 @@ component KaizenFlow
 
   action afterAreaDeleted
     handleInlineReply(areaDeleted)
-
-  action afterMilestoneAdded
-    handleInlineReply(milestoneAdded)
-
-  action afterMilestoneEdited
-    handleSheetReply(milestoneEdited)
-
-  action afterMilestoneToggled
-    handleInlineReply(milestoneToggled)
-
-  action afterMilestoneDeleted
-    handleInlineReply(milestoneDeleted)
 
   action afterModeEdited
     handleInlineReply(modeEdited)
@@ -595,20 +555,13 @@ component KaizenFlow
               else if e.name == "goals"
                 GoalsScreen(route=e.id, scrollId=`content-${e.id}`, view=goalsView, loading=pending(goalsView), failedRead=failed(goalsView), busy=anyInlineBusy, errorText=inlineError, onAddArea=submitAreaCreate, onDeleteArea=submitAreaDelete, onReload=reloadGoals)
               else if e.name == "addGoal"
-                GoalFormSheet(route=e.id, isEdit=false, goalId="", areas=goalsView.areas, initialTitle="", initialAreaId="", initialUnit="minutes", initialTarget=180, initialHasMilestones=true, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onArchive=submitGoalArchive, onCancel=back)
+                GoalFormSheet(route=e.id, isEdit=false, goalId="", areas=goalsView.areas, initialTitle="", initialAreaId="", initialUnit="minutes", initialTarget=180, initialTargetDate="", initialCompleted=false, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onToggleComplete=submitGoalComplete, onArchive=submitGoalArchive, onCancel=back)
               else if e.name == "editArea"
                 for a in goalsView.areas.filter(x => x.id == e.params.id) key=a.id
                   EditAreaSheet(route=e.id, areaId=a.id, initialName=a.name, busy=anySheetBusy, errorText=sheetError, onSubmitRename=submitAreaRename, onCancel=back)
-              else if e.name == "goalDetail"
-                for g in goalsView.goals.filter(x => x.id == e.params.id) key=g.id
-                  GoalDetailScreen(route=e.id, goal=g, busy=anyInlineBusy, errorText=inlineError, onAddMilestone=addMilestone, onToggleMilestone=toggleMilestone, onDeleteMilestone=deleteMilestone, onBack=back)
-              else if e.name == "editMilestone"
-                for g in goalsView.goals.filter(x => x.id == e.params.id) key=g.id
-                  for m in g.milestones.filter(x => x.id == e.params.milestoneId) key=m.id
-                    EditMilestoneSheet(route=e.id, milestoneId=m.id, initialTitle=m.title, initialDueDate=m.dueDate, busy=anySheetBusy, errorText=sheetError, onSubmitSave=submitMilestoneEdit, onCancel=back)
               else if e.name == "editGoal"
-                for g in goalsView.goals.filter(x => x.id == e.params.id) key=g.id
-                  GoalFormSheet(route=e.id, isEdit=true, goalId=g.id, areas=goalsView.areas, initialTitle=g.title, initialAreaId=g.areaId, initialUnit=g.targetUnit, initialTarget=g.weeklyTarget, initialHasMilestones=g.hasMilestones, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onArchive=submitGoalArchive, onCancel=back)
+                for g in goalsView.goals.concat(goalsView.completedGoals).filter(x => x.id == e.params.id) key=g.id
+                  GoalFormSheet(route=e.id, isEdit=true, goalId=g.id, areas=goalsView.areas, initialTitle=g.title, initialAreaId=g.areaId, initialUnit=g.targetUnit, initialTarget=g.weeklyTarget, initialTargetDate=g.targetDate, initialCompleted=g.completed, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onToggleComplete=submitGoalComplete, onArchive=submitGoalArchive, onCancel=back)
               else if e.name == "kaizen"
                 KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"

@@ -18,13 +18,14 @@ import {
 import { isBakeStorageError, sqliteGrants, useDb } from '../../db/sqlite.ts';
 import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart, parseDateKey } from '../../domain/dates.ts';
 import { evaluateShutdownState } from '../../domain/shutdown.ts';
-import type { BlockStatus } from '../../domain/types.ts';
+import { normalizeBlockColor, type BlockStatus } from '../../domain/types.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
 import type { Sources } from '../../../app.contract.d.ts';
 import {
   VALID_STATUSES,
   categoryLabel,
   formatBlockStatusLabel,
+  formatDueDateLabel,
   formatGoalTargetLabel,
   formatMinutesCompact,
   formatOverlapMessage,
@@ -167,7 +168,7 @@ export const todaySources: Pick<
               title: g.title,
               areaId: g.area_id,
               areaName: areaById.get(g.area_id)?.name ?? g.area,
-              nextMilestone: '',
+              targetDateLabel: formatDueDateLabel(g.target_date, locale),
             })),
           blocks: schedule.blocks.map((b) => {
             const goal = b.goal_id ? goalById.get(b.goal_id) : undefined;
@@ -178,6 +179,7 @@ export const todaySources: Pick<
               title: b.title,
               category: b.category,
               categoryLabel: categoryLabel(b.category, locale),
+              color: b.color,
               areaId: resolvedArea.areaId,
               areaLabel: resolvedArea.areaLabel,
               timeRange: `${formatMinute(b.start_minute)} – ${formatMinute(b.end_minute)}`,
@@ -194,7 +196,7 @@ export const todaySources: Pick<
               frictionNote: b.friction_note,
               goalId: b.goal_id ?? '',
               goalTitle: goal?.title ?? '',
-              nextMilestone: '',
+              targetDateLabel: goal ? formatDueDateLabel(goal.target_date, locale) : '',
               hasTelemetry: b.is_overtime || frictionTag !== '',
             };
           }),
@@ -222,7 +224,7 @@ export const todaySources: Pick<
                 : `${g.earned}`,
             targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
             ratio: g.ratio,
-            nextMilestone: '',
+            targetDateLabel: formatDueDateLabel(g.target_date, locale),
           })),
           weeklyGoalPercent: Math.round(weekly.overall_goal_ratio * 100),
           weeklyHabitPercent: Math.round(weekly.overall_habit_ratio * 100),
@@ -398,7 +400,7 @@ export const todaySources: Pick<
   },
 
   createAdHocBlock: async (
-    [dateKey, title, rawCategory, startText, endText, goalId, isOvertime, rawFrictionTag, frictionNote, locale, nowMs],
+    [dateKey, title, rawCategory, rawColor, startText, endText, goalId, isOvertime, rawFrictionTag, frictionNote, locale, nowMs],
     store,
     storage,
   ) => {
@@ -432,6 +434,7 @@ export const todaySources: Pick<
             dateKey,
             title: cleanTitle,
             category: normalizeCategory(rawCategory),
+            color: normalizeBlockColor(rawColor),
             startMinute,
             endMinute,
             goalId: goalId.trim() || null,

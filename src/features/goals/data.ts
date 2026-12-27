@@ -2,22 +2,19 @@ import type { Sources } from '../../../app.contract.d.ts';
 import {
   AreaInUseError,
   DuplicateAreaError,
-  addGoalMilestone,
   archiveGoalById,
   countGoalsByArea,
   countTemplatesByArea,
   createGoal,
   createGoalArea,
   deleteGoalArea,
-  deleteGoalMilestone,
+  getGoalLifetimeEfforts,
   getWeeklyOverview,
   listGoalAreas,
-  listGoalMilestones,
   listGoals,
-  toggleGoalMilestone,
+  setGoalCompleted,
   updateGoal,
   updateGoalArea,
-  updateGoalMilestone,
 } from '../../db/repo.ts';
 import { isBakeStorageError, useDb } from '../../db/sqlite.ts';
 import { getIsoWeekStart, normalizeOptionalDateKey } from '../../domain/dates.ts';
@@ -25,7 +22,9 @@ import { getStoredSession } from '../../supabase/auth.ts';
 import {
   areaLabel,
   formatDueDateLabel,
+  formatGoalDeadlineBadge,
   formatGoalTargetLabel,
+  formatLifetimeEffortLabel,
   formatMinutesCompact,
   isSpanishLocale,
   localClockInfo,
@@ -37,6 +36,7 @@ function emptyGoalsView(weekStartKey: string) {
     weekStartKey,
     areas: [],
     goals: [],
+    completedGoals: [],
   };
 }
 
@@ -47,13 +47,13 @@ function formatAreaError(err: unknown, locale: string, fallbackEn: string, fallb
   if (err instanceof AreaInUseError) {
     if (err.goalCount > 0 && err.templateCount > 0) {
       return es
-        ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta' : 'metas'} y ${err.templateCount} ${err.templateCount === 1 ? 'actividad' : 'actividades'} asociadas.`
-        : `Cannot delete this area because ${err.goalCount} ${err.goalCount === 1 ? 'goal' : 'goals'} and ${err.templateCount} ${err.templateCount === 1 ? 'activity' : 'activities'} still belong to it.`;
+        ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta' : 'metas'} y ${err.templateCount} ${err.templateCount === 1 ? 'bloque de tiempo asociado' : 'bloques de tiempo asociados'}.`
+        : `Cannot delete this area because ${err.goalCount} ${err.goalCount === 1 ? 'goal' : 'goals'} and ${err.templateCount} ${err.templateCount === 1 ? 'time block' : 'time blocks'} still belong to it.`;
     }
     if (err.templateCount > 0) {
       return es
-        ? `No se puede eliminar esta área porque tiene ${err.templateCount} ${err.templateCount === 1 ? 'actividad asociada' : 'actividades asociadas'}.`
-        : `Cannot delete this area because ${err.templateCount} ${err.templateCount === 1 ? 'activity still belongs' : 'activities still belong'} to it.`;
+        ? `No se puede eliminar esta área porque tiene ${err.templateCount} ${err.templateCount === 1 ? 'bloque de tiempo asociado' : 'bloques de tiempo asociados'}.`
+        : `Cannot delete this area because ${err.templateCount} ${err.templateCount === 1 ? 'time block still belongs' : 'time blocks still belong'} to it.`;
     }
     return es
       ? `No se puede eliminar esta área porque tiene ${err.goalCount} ${err.goalCount === 1 ? 'meta asociada' : 'metas asociadas'}.`
@@ -73,14 +73,11 @@ export const goalsSources: Pick<
   | 'loadGoalsView'
   | 'saveNewGoal'
   | 'saveGoalEdit'
+  | 'toggleGoalCompleteItem'
   | 'archiveGoalItem'
   | 'createAreaItem'
   | 'renameAreaItem'
   | 'deleteAreaItem'
-  | 'createMilestone'
-  | 'editMilestoneItem'
-  | 'toggleMilestoneItem'
-  | 'removeMilestoneItem'
 > = {
   loadGoalsView: async ([dateKey, utcOffsetMinutes, locale, nowMs], store, storage) => {
     const epochMs = Number.isFinite(nowMs) ? nowMs : 0;
@@ -93,17 +90,62 @@ export const goalsSources: Pick<
 
     try {
       return await useDb(storage, async (db) => {
-        const [areas, areaCounts, templateCounts, goals, milestones, weekly] = await Promise.all([
+        const [areas, areaCounts, templateCounts, goals, weekly, efforts] = await Promise.all([
           listGoalAreas(db),
           countGoalsByArea(db),
           countTemplatesByArea(db),
           listGoals(db),
-          listGoalMilestones(db),
           getWeeklyOverview(db, weekStartKey),
+          getGoalLifetimeEfforts(db),
         ]);
 
         const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
         const progressById = new Map(weekly.goals.map((g) => [g.goal_id, g]));
+
+        const mapGoalItem = (g: (typeof goals)[number]) => {
+          const prog = progressById.get(g.id);
+          const effort = efforts.get(g.id) ?? { total_minutes: 0, total_sessions: 0 };
+          const completedDateKey =
+            g.completed_at !== null
+              ? localClockInfo(g.completed_at, utcOffsetMinutes).dateKey
+              : null;
+          const badge = formatGoalDeadlineBadge(
+            g.target_date,
+            activeDate,
+            completedDateKey,
+            locale,
+          );
+          return {
+            id: g.id,
+            title: g.title,
+            areaId: g.area_id,
+            area: g.area,
+            areaLabel: areaNameById.get(g.area_id) ?? areaLabel(g.area, locale),
+            targetUnit: g.target_unit,
+            weeklyTarget: g.weekly_target,
+            earned: prog?.earned ?? 0,
+            earnedLabel:
+              g.target_unit === 'minutes'
+                ? formatMinutesCompact(prog?.earned ?? 0)
+                : `${prog?.earned ?? 0}`,
+            targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
+            partialCount: prog?.partial_count ?? 0,
+            ratio: prog?.ratio ?? 0,
+            targetDate: g.target_date ?? '',
+            deadlineLabel: badge.label,
+            isOverdue: badge.isOverdue,
+            isOnTime: badge.isOnTime,
+            completed: g.completed_at !== null,
+            completedDateLabel: completedDateKey ? formatDueDateLabel(completedDateKey, locale) : '',
+            totalEffortLabel: formatLifetimeEffortLabel(
+              effort.total_minutes,
+              effort.total_sessions,
+              locale,
+            ),
+          };
+        };
+
+        const nonArchived = goals.filter((g) => !g.archived);
 
         return {
           weekStartKey,
@@ -117,41 +159,11 @@ export const goalsSources: Pick<
               canDelete: goalCount === 0 && templateCount === 0,
             };
           }),
-          goals: goals
-            .filter((g) => !g.archived)
-            .map((g) => {
-              const prog = progressById.get(g.id);
-              const goalMilestones = milestones
-                .filter((m) => m.goal_id === g.id)
-                .sort((a, b) => a.sort_order - b.sort_order);
-
-              return {
-                id: g.id,
-                title: g.title,
-                areaId: g.area_id,
-                area: g.area,
-                areaLabel: areaNameById.get(g.area_id) ?? areaLabel(g.area, locale),
-                targetUnit: g.target_unit,
-                weeklyTarget: g.weekly_target,
-                earned: prog?.earned ?? 0,
-                earnedLabel:
-                  g.target_unit === 'minutes'
-                    ? formatMinutesCompact(prog?.earned ?? 0)
-                    : `${prog?.earned ?? 0}`,
-                targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
-                partialCount: prog?.partial_count ?? 0,
-                ratio: prog?.ratio ?? 0,
-                hasMilestones: g.has_milestones,
-                nextMilestone: prog?.next_milestone_title ?? '',
-                milestones: goalMilestones.map((m) => ({
-                  id: m.id,
-                  title: m.title,
-                  dueDate: m.due_date ?? '',
-                  dueDateLabel: formatDueDateLabel(m.due_date, locale),
-                  completed: m.completed_at !== null,
-                })),
-              };
-            }),
+          goals: nonArchived.filter((g) => g.completed_at === null).map(mapGoalItem),
+          completedGoals: nonArchived
+            .filter((g) => g.completed_at !== null)
+            .sort((a, b) => (b.completed_at ?? 0) - (a.completed_at ?? 0))
+            .map(mapGoalItem),
         };
       });
     } catch (err) {
@@ -163,7 +175,7 @@ export const goalsSources: Pick<
   },
 
   saveNewGoal: async (
-    [title, areaId, rawTargetUnit, weeklyTarget, hasMilestones, nowMs],
+    [title, areaId, rawTargetUnit, weeklyTarget, targetDate, nowMs],
     store,
     storage,
   ) => {
@@ -186,6 +198,10 @@ export const goalsSources: Pick<
             : 'Enter a weekly target between 1 and 10080.',
       };
     }
+    const checkedDate = normalizeOptionalDateKey(targetDate);
+    if (!checkedDate.ok) {
+      return { ok: false, error: 'Enter a valid target date (YYYY-MM-DD).' };
+    }
     try {
       await useDb(storage, (db) =>
         createGoal(
@@ -196,7 +212,7 @@ export const goalsSources: Pick<
             area: '',
             targetUnit,
             weeklyTarget: Math.round(weeklyTarget),
-            hasMilestones,
+            targetDate: checkedDate.value,
           },
           nowMs,
           undefined,
@@ -210,7 +226,7 @@ export const goalsSources: Pick<
   },
 
   saveGoalEdit: async (
-    [goalId, title, areaId, rawTargetUnit, weeklyTarget, hasMilestones, archived, nowMs],
+    [goalId, title, areaId, rawTargetUnit, weeklyTarget, targetDate, archived, nowMs],
     store,
     storage,
   ) => {
@@ -232,6 +248,10 @@ export const goalsSources: Pick<
             : 'Enter a weekly target between 1 and 10080.',
       };
     }
+    const checkedDate = normalizeOptionalDateKey(targetDate);
+    if (!checkedDate.ok) {
+      return { ok: false, error: 'Enter a valid target date (YYYY-MM-DD).' };
+    }
     try {
       await useDb(storage, (db) =>
         updateGoal(
@@ -243,7 +263,7 @@ export const goalsSources: Pick<
             area: '',
             targetUnit,
             weeklyTarget: Math.round(weeklyTarget),
-            hasMilestones,
+            targetDate: checkedDate.value,
             archived,
           },
           nowMs,
@@ -252,6 +272,16 @@ export const goalsSources: Pick<
       return { ok: true, error: '' };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'Could not update goal.' };
+    }
+  },
+
+  toggleGoalCompleteItem: async ([goalId, completed, nowMs], store, storage) => {
+    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
+    try {
+      await useDb(storage, (db) => setGoalCompleted(db, goalId, completed, nowMs));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Could not update goal status.' };
     }
   },
 
@@ -315,50 +345,5 @@ export const goalsSources: Pick<
         error: formatAreaError(err, locale, 'Could not delete area.', 'No se pudo eliminar el área.'),
       };
     }
-  },
-
-  createMilestone: async ([goalId, title, dueDate, nowMs], store, storage) => {
-    const session = getStoredSession(store);
-    if (!session) return { ok: false, error: 'Sign in required.' };
-    const cleanTitle = title.trim();
-    if (!cleanTitle) return { ok: false, error: 'Enter a milestone title.' };
-    const checkedDate = normalizeOptionalDateKey(dueDate);
-    if (!checkedDate.ok) {
-      return { ok: false, error: 'Enter a valid due date (YYYY-MM-DD).' };
-    }
-    await useDb(storage, (db) =>
-      addGoalMilestone(db, goalId, cleanTitle, nowMs, undefined, session.user.id, checkedDate.value),
-    );
-    return { ok: true, error: '' };
-  },
-
-  editMilestoneItem: async ([milestoneId, title, dueDate, nowMs], store, storage) => {
-    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
-    const cleanTitle = title.trim();
-    if (!cleanTitle) return { ok: false, error: 'Enter a milestone title.' };
-    const checkedDate = normalizeOptionalDateKey(dueDate);
-    if (!checkedDate.ok) {
-      return { ok: false, error: 'Enter a valid due date (YYYY-MM-DD).' };
-    }
-    try {
-      await useDb(storage, (db) =>
-        updateGoalMilestone(db, milestoneId, cleanTitle, checkedDate.value, nowMs),
-      );
-      return { ok: true, error: '' };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Could not update milestone.' };
-    }
-  },
-
-  toggleMilestoneItem: async ([milestoneId, completed, nowMs], store, storage) => {
-    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
-    await useDb(storage, (db) => toggleGoalMilestone(db, milestoneId, completed, nowMs));
-    return { ok: true, error: '' };
-  },
-
-  removeMilestoneItem: async ([milestoneId, nowMs], store, storage) => {
-    if (!getStoredSession(store)) return { ok: false, error: 'Sign in required.' };
-    await useDb(storage, (db) => deleteGoalMilestone(db, milestoneId, nowMs));
-    return { ok: true, error: '' };
   },
 };

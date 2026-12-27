@@ -1,5 +1,5 @@
 use EmptyState from "exact:content"
-use blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth from "../today/ui.contract"
+use blockBg, blockFg, blockMetaFg, blockBorderColor, blockBorderStyle, blockBorderWidth, blockSwatchBg from "../today/ui.contract"
 use TimeSelect from "../shared/time.contract"
 
 shape AreaOption
@@ -11,6 +11,7 @@ shape BlockTemplateItem
   title: string
   areaId: string
   areaName: string
+  color: string
   isRest: bool
   usageCount: number
   canDelete: bool
@@ -21,6 +22,7 @@ shape ModeBlockItem
   title: string
   category: string
   categoryLabel: string
+  color: string
   areaLabel: string
   isRest: bool
   startMinute: number
@@ -95,6 +97,7 @@ component ModesScreen
   state tplTitle = ""
   state tplAreaId = ""
   state tplIsRestText = "no"
+  state tplColor = "default"
   derive effectiveTplAreaId = (tplAreaId != "" ? tplAreaId : match view.areas.at(0) { case some(a) => a.id, case none => "" })
   derive habitTarget = match parseNumber(habitTargetText) { case some(n) => round(n), case none => 5 }
   action editTplTitle(v: string)
@@ -103,11 +106,14 @@ component ModesScreen
     tplAreaId = v
   action pickTplRest(v: string)
     tplIsRestText = v
+  action pickTplColor(v: string)
+    tplColor = v
   action submitTemplate
     if tplTitle.trim() != "" and effectiveTplAreaId != ""
-      onAddTemplate(tplTitle, effectiveTplAreaId, tplIsRestText == "yes")
+      onAddTemplate(tplTitle, effectiveTplAreaId, tplIsRestText == "yes", tplColor)
       tplTitle = ""
       tplIsRestText = "no"
+      tplColor = "default"
   action editHabitTitle(v: string)
     habitTitle = v
   action editHabitTarget(v: string)
@@ -120,10 +126,11 @@ component ModesScreen
   view
     column navigationKey=`${route}` navigationScroll=scrollId position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
-        text t("modes.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+        text t("modes.title") role="heading" aria-level=1 flex="1 1 8rem" min-width=0 font-family="Plus Jakarta Sans"
         link href=path("addMode") aria-label=t("modes.newModeAria") testId="add-mode"
-          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="action.primary"
-            image "symbol:add" color="ink.on-action"
+          row align-items="center" gap=6 padding="8px 12px" border-radius=8 background-color="action.primary"
+            image "symbol:add" aria-hidden=true color="ink.on-action"
+            text t("modes.newModeBtn") font-size="0.8125rem" font-weight=500 color="ink.on-action"
       scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           if failedRead
@@ -195,6 +202,16 @@ component ModesScreen
                       select value=tplIsRestText change=pickTplRest aria-label=t("templates.restAria") testId="new-template-rest"
                         option t("templates.typeProductive") value="no"
                         option t("templates.typeRest") value="yes"
+                      row align-items="center" gap=6
+                        row width=14 height=14 border-radius=999 background-color=blockSwatchBg(tplColor) border-width=1 border-style="solid" border-color="border.subtle" aria-hidden=true
+                        select value=tplColor change=pickTplColor aria-label=t("color.aria") testId="new-template-color"
+                          option t("color.default") value="default"
+                          option t("color.obsidian") value="obsidian"
+                          option t("color.slate") value="slate"
+                          option t("color.stone") value="stone"
+                          option t("color.steel") value="steel"
+                          option t("color.sage") value="sage"
+                          option t("color.sand") value="sand"
                       button press=submitTemplate disabled=(busy or tplTitle.trim() == "" or effectiveTplAreaId == "") appearance="none" background-color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "surface.subtle" : "action.primary") color=((tplTitle.trim() == "" or effectiveTplAreaId == "") ? "text.secondary" : "ink.on-action") padding="8px 16px" border-radius=8 testId="add-template-btn"
                         text t("templates.addBtn") font-size="0.875rem" font-weight=500
                     if errorText != ""
@@ -207,6 +224,7 @@ component ModesScreen
                         row align-items="center" flex-wrap="wrap" gap=8 padding=12 border-radius=12 border-width=1 border-style="solid" border-color="border.subtle" testId=`template-row-${tpl.id}`
                           column flex="1 1 10rem" min-width=0 gap=4
                             row align-items="center" gap=6 flex-wrap="wrap"
+                              row width=10 height=10 border-radius=999 background-color=blockSwatchBg(tpl.color) border-width=1 border-style="solid" border-color="border.subtle" aria-hidden=true
                               text tpl.title font-size="0.875rem" font-weight=600 color="text.primary"
                               if tpl.isRest
                                 row padding="2px 6px" border-radius=999 background-color="surface.subtle"
@@ -230,6 +248,7 @@ component EditBlockTemplateSheet
   state title = template.title
   state areaId = template.areaId
   state isRestText = (template.isRest ? "yes" : "no")
+  state color = template.color
   derive invalid = busy or title.trim() == "" or areaId == ""
   action editTitle(v: string)
     title = v
@@ -237,9 +256,11 @@ component EditBlockTemplateSheet
     areaId = v
   action pickRest(v: string)
     isRestText = v
+  action pickColor(v: string)
+    color = v
   action save
     if not invalid
-      onSubmitSave(template.id, title, areaId, isRestText == "yes")
+      onSubmitSave(template.id, title, areaId, isRestText == "yes", color)
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`edit-template-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -262,6 +283,18 @@ component EditBlockTemplateSheet
             select value=isRestText change=pickRest aria-label=t("templates.restAria") testId="edit-template-rest"
               option t("templates.typeProductive") value="no"
               option t("templates.typeRest") value="yes"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("color.label")
+            row align-items="center" gap=8
+              row width=14 height=14 border-radius=999 background-color=blockSwatchBg(color) border-width=1 border-style="solid" border-color="border.subtle" aria-hidden=true
+              select value=color change=pickColor aria-label=t("color.aria") testId="edit-template-color"
+                option t("color.default") value="default"
+                option t("color.obsidian") value="obsidian"
+                option t("color.slate") value="slate"
+                option t("color.stone") value="stone"
+                option t("color.steel") value="steel"
+                option t("color.sage") value="sage"
+                option t("color.sand") value="sand"
           footer
             text t("templates.editFooter")
         if errorText != ""
@@ -522,10 +555,10 @@ component ModeDetailScreen
                     text `${tlPad2(h)}:00` font-family="JetBrains Mono" font-size="min(0.6875rem, 11px)" line-height=1.25 font-variant-numeric="tabular-nums" color="text.secondary"
                 row position="absolute" left=48 right=0 top=mode.shutdownMinute height=0 border-top-width=1 border-top-style="dashed" border-top-color="signal.red" pointer-events="none" testId="mode-timeline-shutdown-line"
                 for b in mode.blocks key=b.id
-                  column position="absolute" left=56 right=8 top=(dragBlockId == b.id ? dragCurrStart : b.startMinute) height=max(20, (dragBlockId == b.id ? dragCurrEnd : b.endMinute) - (dragBlockId == b.id ? dragCurrStart : b.startMinute)) box-sizing="border-box" border-radius=8 overflow="hidden" background-color=blockBg(b.category, "planned") color=blockFg(b.category, "planned") border-width=blockBorderWidth(b.category, "planned") border-style=blockBorderStyle(b.category, "planned") border-color=blockBorderColor(b.category, "planned") padding-left=10 padding-right=10 padding-top=3 padding-bottom=3 justify-content="center" touch-action="none" cursor="grab" testId=`tl-block-${b.title}` pointerdown=beginMove(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
-                    text b.title font-size="min(0.75rem, 12px)" font-weight=600 line-height=1.15 color=blockFg(b.category, "planned") overflow="hidden" white-space="nowrap" text-overflow="ellipsis" pointer-events="none"
+                  column position="absolute" left=56 right=8 top=(dragBlockId == b.id ? dragCurrStart : b.startMinute) height=max(20, (dragBlockId == b.id ? dragCurrEnd : b.endMinute) - (dragBlockId == b.id ? dragCurrStart : b.startMinute)) box-sizing="border-box" border-radius=8 overflow="hidden" background-color=blockBg(b.color, b.category, "planned") color=blockFg(b.color, b.category, "planned") border-width=blockBorderWidth(b.color, b.category, "planned") border-style=blockBorderStyle(b.color, b.category, "planned") border-color=blockBorderColor(b.color, b.category, "planned") padding-left=10 padding-right=10 padding-top=3 padding-bottom=3 justify-content="center" touch-action="none" cursor="grab" testId=`tl-block-${b.title}` pointerdown=beginMove(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
+                    text b.title font-size="min(0.75rem, 12px)" font-weight=600 line-height=1.15 color=blockFg(b.color, b.category, "planned") overflow="hidden" white-space="nowrap" text-overflow="ellipsis" pointer-events="none"
                     if ((dragBlockId == b.id ? dragCurrEnd : b.endMinute) - (dragBlockId == b.id ? dragCurrStart : b.startMinute)) >= 35
-                      text `${tlFormatMin(dragBlockId == b.id ? dragCurrStart : b.startMinute)} – ${tlFormatMin(dragBlockId == b.id ? dragCurrEnd : b.endMinute)}` font-family="JetBrains Mono" font-size="min(0.6875rem, 11px)" line-height=1.1 color=blockMetaFg(b.category, "planned") font-variant-numeric="tabular-nums" overflow="hidden" white-space="nowrap" pointer-events="none"
+                      text `${tlFormatMin(dragBlockId == b.id ? dragCurrStart : b.startMinute)} – ${tlFormatMin(dragBlockId == b.id ? dragCurrEnd : b.endMinute)}` font-family="JetBrains Mono" font-size="min(0.6875rem, 11px)" line-height=1.1 color=blockMetaFg(b.color, b.category, "planned") font-variant-numeric="tabular-nums" overflow="hidden" white-space="nowrap" pointer-events="none"
                     row position="absolute" left=0 right=0 top=0 height=8 touch-action="none" cursor="ns-resize" aria-label=t("modeDetail.resizeStartAria", title=b.title) testId=`tl-top-${b.title}` pointerdown=beginTopResize(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
                     row position="absolute" left=0 right=0 bottom=0 height=8 touch-action="none" cursor="ns-resize" aria-label=t("modeDetail.resizeEndAria", title=b.title) testId=`tl-bot-${b.title}` pointerdown=beginBotResize(b.id, b.startMinute, b.endMinute) pointermove=onTimelineMove pointerup=onTimelineUp pointercancel=onTimelineCancel
 
@@ -562,7 +595,7 @@ component ModeDetailScreen
                     link href=path("editModeBlock", mode.id, b.id) aria-label=t("modeDetail.editBlockAria", title=b.title) testId=`edit-mode-block-${b.id}`
                       row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="surface.subtle"
                         image "symbol:pencil" color="text.primary"
-                    button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("goalDetail.deleteItem", title=b.title)
+                    button press=onRemoveTemplateBlock(b.id) disabled=busy destructive=true aria-label=t("common.deleteItem", title=b.title)
                       image "symbol:delete"
       dialog id=deleteDialogId role="alertdialog" aria-label=t("modeDetail.deleteConfirmTitle")
         text t("modeDetail.deleteConfirmMsg", name=mode.name)

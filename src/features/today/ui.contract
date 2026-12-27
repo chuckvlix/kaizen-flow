@@ -24,13 +24,14 @@ shape GoalOption
   title: string
   areaId: string
   areaName: string
-  nextMilestone: string
+  targetDateLabel: string
 
 shape TodayBlockItem
   id: string
   title: string
   category: string
   categoryLabel: string
+  color: string
   areaId: string
   areaLabel: string
   timeRange: string
@@ -47,7 +48,7 @@ shape TodayBlockItem
   frictionNote: string
   goalId: string
   goalTitle: string
-  nextMilestone: string
+  targetDateLabel: string
   hasTelemetry: bool
 
 shape TodayHabitItem
@@ -65,7 +66,7 @@ shape WeeklyGoalItem
   earnedLabel: string
   targetLabel: string
   ratio: number
-  nextMilestone: string
+  targetDateLabel: string
 
 shape TodayView
   dateKey: string
@@ -97,17 +98,19 @@ fn parseClockNumber(opt: option<string>): number = match opt { case some(s) => m
 
 fn parseClockMinute(raw: string): number = raw.trim().split(":").length == 2 ? validClockPair(parseClockNumber(raw.trim().split(":").at(0)), parseClockNumber(raw.trim().split(":").at(1)), match raw.trim().split(":").at(1) { case some(s) => s, case none => "" }) : -1
 
-fn blockBg(category: string, status: string): string = status == "moved" or status == "skipped" ? "surface.subtle" : category == "deep_work" ? "surface.obsidian" : category == "exercise" ? "surface.exercise" : category == "rest" ? "surface.rest" : "surface.card"
+fn blockSwatchBg(color: string): string = color == "obsidian" ? "block.obsidian.bg" : color == "slate" ? "block.slate.bg" : color == "stone" ? "block.stone.bg" : color == "steel" ? "block.steel.bg" : color == "sage" ? "block.sage.bg" : color == "sand" ? "block.sand.bg" : "surface.subtle"
 
-fn blockFg(category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : category == "rest" ? "text.secondary" : "text.primary"
+fn blockBg(color: string, category: string, status: string): string = status == "moved" or status == "skipped" ? "surface.subtle" : color == "obsidian" ? "block.obsidian.bg" : color == "slate" ? "block.slate.bg" : color == "stone" ? "block.stone.bg" : color == "steel" ? "block.steel.bg" : color == "sage" ? "block.sage.bg" : color == "sand" ? "block.sand.bg" : category == "deep_work" ? "surface.obsidian" : category == "exercise" ? "surface.exercise" : category == "rest" ? "surface.rest" : "surface.card"
 
-fn blockMetaFg(category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : "text.secondary"
+fn blockFg(color: string, category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : color == "obsidian" ? "block.obsidian.fg" : color == "slate" ? "block.slate.fg" : color == "stone" ? "block.stone.fg" : color == "steel" ? "block.steel.fg" : color == "sage" ? "block.sage.fg" : color == "sand" ? "block.sand.fg" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : category == "rest" ? "text.secondary" : "text.primary"
 
-fn blockBorderColor(category: string, status: string): string = status == "moved" or status == "skipped" ? "border.subtle" : category == "rest" ? "border.dashed" : category == "study" or category == "custom" ? "border.strong" : "transparent"
+fn blockMetaFg(color: string, category: string, status: string): string = status == "moved" or status == "skipped" ? "text.secondary" : color == "obsidian" ? "block.obsidian.meta" : color == "slate" ? "block.slate.meta" : color == "stone" ? "block.stone.meta" : color == "steel" ? "block.steel.meta" : color == "sage" ? "block.sage.meta" : color == "sand" ? "block.sand.meta" : category == "deep_work" ? "text.on-obsidian" : category == "exercise" ? "text.on-exercise" : "text.secondary"
 
-fn blockBorderStyle(category: string, status: string): string = category == "rest" and status != "moved" and status != "skipped" ? "dashed" : "solid"
+fn blockBorderColor(color: string, category: string, status: string): string = status == "moved" or status == "skipped" ? "border.subtle" : color == "obsidian" ? "block.obsidian.border" : color == "slate" ? "block.slate.border" : color == "stone" ? "block.stone.border" : color == "steel" ? "block.steel.border" : color == "sage" ? "block.sage.border" : color == "sand" ? "block.sand.border" : category == "rest" ? "border.dashed" : category == "study" or category == "custom" ? "border.strong" : "transparent"
 
-fn blockBorderWidth(category: string, status: string): number = category == "deep_work" or category == "exercise" ? 0 : 1
+fn blockBorderStyle(color: string, category: string, status: string): string = category == "rest" and color == "default" and status != "moved" and status != "skipped" ? "dashed" : "solid"
+
+fn blockBorderWidth(color: string, category: string, status: string): number = status == "moved" or status == "skipped" ? 1 : color == "obsidian" or color == "slate" ? 0 : color == "stone" or color == "steel" or color == "sage" or color == "sand" ? 1 : category == "deep_work" or category == "exercise" ? 0 : 1
 
 component TodayScreen
   props
@@ -129,13 +132,14 @@ component TodayScreen
       header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
         if showBrand
           image "symbol:icon.brand" width="1.5rem" height="1.5rem" flex-shrink=0 color="text.primary" aria-hidden=true testId="mobile-brand-mark"
-        text t("today.title") role="heading" aria-level=1 flex=1 min-width=0 font-family="Plus Jakarta Sans"
+        text t("today.title") role="heading" aria-level=1 flex="1 1 8rem" min-width=0 font-family="Plus Jakarta Sans"
         link href=path("switchMode") testId="mode-switch"
           row align-items="center" padding="8px 12px" border-radius=8 background-color="surface.subtle"
             text view.modeName font-size="0.8125rem" font-weight=500 color="text.primary" testId="active-mode-name"
         link href=path("addBlock") aria-label=t("today.addBlockAria") testId="add-block"
-          row align-items="center" justify-content="center" padding=8 border-radius=8 background-color="action.primary"
-            image "symbol:add" color="ink.on-action"
+          row align-items="center" gap=6 padding="8px 12px" border-radius=8 background-color="action.primary"
+            image "symbol:add" aria-hidden=true color="ink.on-action"
+            text t("today.addBlockBtn") font-size="0.8125rem" font-weight=500 color="ink.on-action"
       scroll id=scrollId refresh=onReload refreshing=loading flex=1 min-height=0
         column max-width="68rem" margin-left="auto" margin-right="auto" padding=16 gap=16
           // Date switcher strip
@@ -190,21 +194,19 @@ component TodayScreen
                     column gap=8
                       for b in view.blocks key=b.id
                         link href=path("blockAction", b.id) testId=`block-${b.id}`
-                          column width="100%" box-sizing="border-box" padding="12px 16px" gap=4 border-radius=12 background-color=blockBg(b.category, b.status) color=blockFg(b.category, b.status) border-width=blockBorderWidth(b.category, b.status) border-style=blockBorderStyle(b.category, b.status) border-color=blockBorderColor(b.category, b.status)
+                          column width="100%" box-sizing="border-box" padding="12px 16px" gap=4 border-radius=12 background-color=blockBg(b.color, b.category, b.status) color=blockFg(b.color, b.category, b.status) border-width=blockBorderWidth(b.color, b.category, b.status) border-style=blockBorderStyle(b.color, b.category, b.status) border-color=blockBorderColor(b.color, b.category, b.status)
                             row align-items="center" justify-content="space-between" gap=8 flex-wrap="wrap"
                               row align-items="center" gap=8 flex-wrap="wrap"
-                                text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color=blockMetaFg(b.category, b.status)
+                                text b.timeRange font-family="JetBrains Mono" font-size="0.75rem" font-variant-numeric="tabular-nums" color=blockMetaFg(b.color, b.category, b.status)
                                 if b.areaLabel != b.title
-                                  text b.areaLabel font-size="0.75rem" font-weight=500 color=blockMetaFg(b.category, b.status)
+                                  text b.areaLabel font-size="0.75rem" font-weight=500 color=blockMetaFg(b.color, b.category, b.status)
                               row align-items="center" gap=8
                                 if b.hasTelemetry
                                   row width=6 height=6 border-radius=999 background-color="signal.red"
-                                text b.statusLabel font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.category, b.status) testId=`block-status-${b.id}`
-                            text b.title font-size="0.9375rem" font-weight=600 color=blockFg(b.category, b.status) testId=`block-title-${b.id}`
-                            if b.nextMilestone != ""
-                              text t("today.nextMilestone", title=b.nextMilestone) font-size="0.8125rem" color=blockMetaFg(b.category, b.status) testId=`block-milestone-${b.id}`
-                            else if b.goalTitle != ""
-                              text b.goalTitle font-size="0.8125rem" color=blockMetaFg(b.category, b.status)
+                                text b.statusLabel font-family="JetBrains Mono" font-size="0.75rem" color=blockMetaFg(b.color, b.category, b.status) testId=`block-status-${b.id}`
+                            text b.title font-size="0.9375rem" font-weight=600 color=blockFg(b.color, b.category, b.status) testId=`block-title-${b.id}`
+                            if b.goalTitle != ""
+                              text (b.targetDateLabel != "" ? `${b.goalTitle} · ${t("today.dueShort", date=b.targetDateLabel)}` : b.goalTitle) font-size="0.8125rem" color=blockMetaFg(b.color, b.category, b.status)
                             if b.isOvertime or b.frictionLabel != ""
                               row align-items="center" gap=8 flex-wrap="wrap" padding-top=4
                                 if b.isOvertime
@@ -272,7 +274,7 @@ component BlockActionSheet
   state frictionNote = block.frictionNote
   derive parsedActual = match parseNumber(actualText) { case some(n) => round(n), case none => 0 }
   derive orderedGoals = goals.filter(g => block.areaId != "" and g.areaId == block.areaId).concat(goals.filter(g => block.areaId == "" or g.areaId != block.areaId))
-  derive activeNextMilestone = match goals.filter(g => g.id == selectedGoalId).at(0) { case some(g) => g.nextMilestone, case none => "" }
+  derive activeTargetDateLabel = match goals.filter(g => g.id == selectedGoalId).at(0) { case some(g) => g.targetDateLabel, case none => "" }
   derive showGoalSelect = block.category != "rest" and (actionMode == "done" or actionMode == "partial" or actionMode == "planned")
   derive invalid = busy or (actionMode == "partial" and parsedActual <= 0) or (actionMode == "reschedule" and (startText.trim() == "" or endText.trim() == "")) or (actionMode == "move" and (targetDate.trim() == "" or moveStartText.trim() == "" or moveEndText.trim() == ""))
   action pickMode(v: string)
@@ -318,10 +320,10 @@ component BlockActionSheet
           row
             text t("block.areaLabel")
             text block.areaLabel color="text.secondary"
-          if activeNextMilestone != ""
+          if activeTargetDateLabel != ""
             row
-              text t("block.nextMilestone")
-              text activeNextMilestone color="text.secondary"
+              text t("block.targetDeadline")
+              text activeTargetDateLabel color="text.secondary"
         section
           row
             text t("block.action")
@@ -389,6 +391,7 @@ component AddBlockSheet
     onCancel: action
   state title = ""
   state category = "deep_work"
+  state color = "default"
   state startText = (view.isCurrentDay ? snapTimeTextTo5(view.nowLabel, false) : "09:00")
   state endText = snapTimeTextTo5(view.defaultEndLabel, true)
   state goalId = ""
@@ -404,6 +407,8 @@ component AddBlockSheet
     title = v
   action pickCategory(v: string)
     category = v
+  action pickColor(v: string)
+    color = v
   action editStart(v: string)
     startText = v
   action editEnd(v: string)
@@ -418,10 +423,10 @@ component AddBlockSheet
     if validTimeRange and isPastShutdown
       showModal(dialogId)
     else
-      onSubmitCreate(title, category, startText, endText, goalId, false, frictionTag, frictionNote)
+      onSubmitCreate(title, category, color, startText, endText, goalId, false, frictionTag, frictionNote)
   action confirmOvertime
     let tag = (frictionTag == "" ? "urgent_deadline" : frictionTag)
-    onSubmitCreate(title, category, startText, endText, goalId, true, tag, frictionNote)
+    onSubmitCreate(title, category, color, startText, endText, goalId, true, tag, frictionNote)
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`add-form-${route}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.canvas"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -442,6 +447,18 @@ component AddBlockSheet
               option t("cat.exercise") value="exercise"
               option t("cat.rest") value="rest"
               option t("cat.custom") value="custom"
+          row align-items="center" justify-content="space-between" gap=8
+            text t("color.label")
+            row align-items="center" gap=8
+              row width=14 height=14 border-radius=999 background-color=blockSwatchBg(color) border-width=1 border-style="solid" border-color="border.subtle" aria-hidden=true
+              select value=color change=pickColor aria-label=t("color.aria") testId="add-color"
+                option t("color.default") value="default"
+                option t("color.obsidian") value="obsidian"
+                option t("color.slate") value="slate"
+                option t("color.stone") value="stone"
+                option t("color.steel") value="steel"
+                option t("color.sage") value="sage"
+                option t("color.sand") value="sand"
           row
             text t("addBlock.goalOptional")
             select value=goalId change=pickGoal aria-label=t("addBlock.linkedGoalAria") testId="add-goal"

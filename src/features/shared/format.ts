@@ -213,3 +213,109 @@ export function formatDueDateLabel(dueDate: string | null, locale = 'en'): strin
     return dueDate;
   }
 }
+
+/** Compute localized SMART Goal deadline status badge for active or completed goals. */
+export function formatGoalDeadlineBadge(
+  targetDate: string | null,
+  todayDateKey: string,
+  completedDateKey: string | null,
+  locale = 'en',
+): { label: string; isOverdue: boolean; isOnTime: boolean } {
+  const es = isSpanishLocale(locale);
+  if (completedDateKey) {
+    if (!targetDate) {
+      return {
+        label: es
+          ? `Completada · ${formatDueDateLabel(completedDateKey, locale)}`
+          : `Completed · ${formatDueDateLabel(completedDateKey, locale)}`,
+        isOverdue: false,
+        isOnTime: true,
+      };
+    }
+    try {
+      const diffDays = Math.round(
+        (parseDateKey(completedDateKey).getTime() - parseDateKey(targetDate).getTime()) / 86_400_000,
+      );
+      if (diffDays <= 0) {
+        return {
+          label: es
+            ? `Completada en plazo (${formatDueDateLabel(targetDate, locale)})`
+            : `Completed on time (${formatDueDateLabel(targetDate, locale)})`,
+          isOverdue: false,
+          isOnTime: true,
+        };
+      }
+      return {
+        label: es
+          ? `Completada +${diffDays}d tras el plazo`
+          : `Completed ${diffDays}d past deadline`,
+        isOverdue: true,
+        isOnTime: false,
+      };
+    } catch {
+      return {
+        label: formatDueDateLabel(completedDateKey, locale),
+        isOverdue: false,
+        isOnTime: true,
+      };
+    }
+  }
+
+  if (!targetDate) {
+    return { label: '', isOverdue: false, isOnTime: false };
+  }
+
+  try {
+    const diffDays = Math.round(
+      (parseDateKey(targetDate).getTime() - parseDateKey(todayDateKey).getTime()) / 86_400_000,
+    );
+    const shortDate = formatDueDateLabel(targetDate, locale);
+    if (diffDays < 0) {
+      const late = Math.abs(diffDays);
+      return {
+        label: es ? `Vencida hace ${late}d · ${shortDate}` : `Overdue ${late}d · ${shortDate}`,
+        isOverdue: true,
+        isOnTime: false,
+      };
+    }
+    if (diffDays === 0) {
+      return {
+        label: es ? `Vence hoy · ${shortDate}` : `Due today · ${shortDate}`,
+        isOverdue: false,
+        isOnTime: true,
+      };
+    }
+    if (diffDays === 1) {
+      return {
+        label: es ? `Vence mañana · ${shortDate}` : `Due tomorrow · ${shortDate}`,
+        isOverdue: false,
+        isOnTime: true,
+      };
+    }
+    return {
+      label: es ? `Plazo: ${shortDate} (${diffDays}d)` : `Due ${shortDate} (${diffDays}d left)`,
+      isOverdue: false,
+      isOnTime: true,
+    };
+  } catch {
+    return { label: targetDate, isOverdue: false, isOnTime: false };
+  }
+}
+
+/** Format cumulative lifetime time and completed sessions logged for a SMART goal. */
+export function formatLifetimeEffortLabel(
+  totalMinutes: number,
+  totalSessions: number,
+  locale = 'en',
+): string {
+  const es = isSpanishLocale(locale);
+  const minsText = formatMinutesCompact(Math.max(0, totalMinutes));
+  const sessWord = es
+    ? totalSessions === 1
+      ? 'sesión'
+      : 'sesiones'
+    : totalSessions === 1
+      ? 'session'
+      : 'sessions';
+  return `Total: ${minsText} · ${totalSessions} ${sessWord}`;
+}
