@@ -4,7 +4,6 @@ import type {
   DayInstance,
   DayMode,
   FrictionTag,
-  GoalMilestone,
   IdGenerator,
   ModeBlock,
 } from './types.ts';
@@ -68,6 +67,7 @@ export function materializeDayBlocks(
       goal_id: null,
       title: mb.title,
       category: mb.category,
+      color: mb.color,
       start_minute: mb.start_minute,
       end_minute: mb.end_minute,
       status: 'planned',
@@ -173,6 +173,7 @@ export function planMoveBlockToDate(
     goal_id: sourceBlock.goal_id,
     title: sourceBlock.title,
     category: sourceBlock.category,
+    color: sourceBlock.color,
     start_minute: startMinute,
     end_minute: endMinute,
     status: 'planned',
@@ -282,15 +283,4 @@ export function computeNonOverlappingResizeEnd(
   const desired = snapMinuteTo5(origEnd + deltaMinutes);
   const endMinute = Math.min(maxBound, Math.max(origStart + 5, desired));
   return { startMinute: origStart, endMinute };
-}
-
-/** Return the next incomplete milestone for a goal, ordered by `sort_order`. */
-export function getNextMilestone(
-  milestones: GoalMilestone[],
-  goalId: string,
-): GoalMilestone | null {
-  const pending = milestones
-    .filter((m) => m.goal_id === goalId && m.deleted_at === null && m.completed_at === null)
-    .sort((a, b) => a.sort_order - b.sort_order);
-  return pending[0] ?? null;
 }

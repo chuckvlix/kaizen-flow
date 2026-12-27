@@ -1,6 +1,25 @@
 /** Block activity category for monochrome visual differentiation and shutdown rules. */
 export type BlockCategory = 'deep_work' | 'study' | 'exercise' | 'rest' | 'custom';
 
+/** Closed muted gray-biased color palette assignable to reusable and ad-hoc time blocks. */
+export const BLOCK_COLORS = [
+  'default',
+  'obsidian',
+  'slate',
+  'stone',
+  'steel',
+  'sage',
+  'sand',
+] as const;
+
+export type BlockColor = (typeof BLOCK_COLORS)[number];
+
+/** Normalize any raw string/unknown value into a valid BlockColor token key. */
+export function normalizeBlockColor(raw: unknown): BlockColor {
+  const key = String(raw ?? '').trim().toLowerCase();
+  return (BLOCK_COLORS as readonly string[]).includes(key) ? (key as BlockColor) : 'default';
+}
+
 /** Manual execution lifecycle of a scheduled block on a specific day. */
 export type BlockStatus = 'planned' | 'done' | 'partial' | 'moved' | 'skipped';
 
@@ -17,12 +36,13 @@ export function categoryFromAreaAndRest(areaName: string, isRest: boolean): Bloc
   return 'custom';
 }
 
-/** Reusable activity template in the global Modes catalog (title, area, rest flag, optional goal). */
+/** Reusable time block template in the global Modes catalog (title, area, rest flag, color, optional legacy goal). */
 export interface BlockTemplate extends SyncMetadata {
   title: string;
   area_id: string;
   is_rest: boolean;
   goal_id: string | null;
+  color: BlockColor;
   sort_order: number;
 }
 
@@ -82,6 +102,7 @@ export interface ModeBlock extends SyncMetadata {
   template_id: string | null;
   title: string;
   category: BlockCategory;
+  color: BlockColor;
   /** Start minute from midnight [0..1439]. */
   start_minute: number;
   /** End minute from midnight [1..1440], strictly greater than start_minute. */
@@ -90,7 +111,7 @@ export interface ModeBlock extends SyncMetadata {
   sort_order: number;
 }
 
-/** Long-term goal measured weekly in minutes or sessions, with optional milestones. */
+/** SMART long-term goal with a weekly commitment and optional deadline/completion state. */
 export interface Goal extends SyncMetadata {
   title: string;
   area_id: string;
@@ -98,18 +119,11 @@ export interface Goal extends SyncMetadata {
   target_unit: GoalTargetUnit;
   /** Weekly target in minutes (when target_unit='minutes') or sessions (when 'sessions'). */
   weekly_target: number;
-  has_milestones: boolean;
-  archived: boolean;
-}
-
-/** Optional ordered step under a Goal. */
-export interface GoalMilestone extends SyncMetadata {
-  goal_id: string;
-  title: string;
-  sort_order: number;
+  /** Optional deadline in YYYY-MM-DD format. */
+  target_date: string | null;
+  /** Timestamp (ms) when the goal was marked completed (distinct from archived). */
   completed_at: number | null;
-  /** Optional tentative due date in YYYY-MM-DD format. */
-  due_date: string | null;
+  archived: boolean;
 }
 
 /** Concrete calendar day instance (YYYY-MM-DD), editable independently of its source DayMode. */
@@ -128,6 +142,7 @@ export interface DayBlock extends SyncMetadata {
   goal_id: string | null;
   title: string;
   category: BlockCategory;
+  color: BlockColor;
   start_minute: number;
   end_minute: number;
   status: BlockStatus;
@@ -172,7 +187,35 @@ export interface WeeklyGoalProgress {
   earned: number;
   partial_count: number;
   ratio: number;
-  next_milestone_title: string | null;
+  target_date: string | null;
+  completed_at: number | null;
+}
+
+/** Cumulative lifetime effort logged against a Goal across all non-deleted day blocks. */
+export interface GoalLifetimeEffort {
+  total_minutes: number;
+  total_sessions: number;
+}
+
+/** Weekly data point for multi-week Kaizen evolution charts. */
+export interface KaizenTrendWeek {
+  week_start_key: string;
+  block_completion_ratio: number;
+  habit_consistency_ratio: number;
+  productive_minutes: number;
+  planned_minutes: number;
+  completed_blocks: number;
+  total_blocks: number;
+}
+
+/** Aggregated multi-week Kaizen evolution summary (4, 12, or 24 weeks). */
+export interface KaizenTrendSummary {
+  window_weeks: 4 | 12 | 24;
+  weeks: KaizenTrendWeek[];
+  avg_block_percent: number;
+  avg_habit_percent: number;
+  total_productive_minutes: number;
+  active_weeks: number;
 }
 
 /** Derived weekly consistency summary for a Habit. */

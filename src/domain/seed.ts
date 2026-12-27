@@ -1,3 +1,4 @@
+import { addDays, formatDateKey } from './dates.ts';
 import {
   DEFAULT_GOAL_AREA_KEYS,
   DEFAULT_GOAL_AREA_LABELS,
@@ -5,7 +6,6 @@ import {
   type DayMode,
   type Goal,
   type GoalAreaRecord,
-  type GoalMilestone,
   type Habit,
   type IdGenerator,
   type ModeBlock,
@@ -17,7 +17,6 @@ export interface StarterSeed {
   dayModes: DayMode[];
   modeBlocks: ModeBlock[];
   goals: Goal[];
-  goalMilestones: GoalMilestone[];
   habits: Habit[];
 }
 
@@ -51,9 +50,10 @@ export function buildStarterSeed(
   const personalAreaId = goalAreas[3].id;
   const workdayId = nextId();
   const weekendId = nextId();
-  const milestoneGoalId = nextId();
+  const mvpGoalId = nextId();
   const readingGoalId = nextId();
   const exerciseGoalId = nextId();
+  const baseDateKey = formatDateKey(new Date(Number.isFinite(nowMs) ? nowMs : Date.now()));
 
   const blockTemplates: BlockTemplate[] = [
     {
@@ -63,6 +63,7 @@ export function buildStarterSeed(
       area_id: workAreaId,
       is_rest: false,
       goal_id: null,
+      color: 'obsidian',
       sort_order: 0,
       updated_at: nowMs,
       deleted_at: null,
@@ -75,6 +76,7 @@ export function buildStarterSeed(
       area_id: exerciseAreaId,
       is_rest: false,
       goal_id: null,
+      color: 'slate',
       sort_order: 1,
       updated_at: nowMs,
       deleted_at: null,
@@ -87,6 +89,7 @@ export function buildStarterSeed(
       area_id: studyAreaId,
       is_rest: false,
       goal_id: null,
+      color: 'steel',
       sort_order: 2,
       updated_at: nowMs,
       deleted_at: null,
@@ -99,6 +102,7 @@ export function buildStarterSeed(
       area_id: personalAreaId,
       is_rest: true,
       goal_id: null,
+      color: 'default',
       sort_order: 3,
       updated_at: nowMs,
       deleted_at: null,
@@ -111,6 +115,7 @@ export function buildStarterSeed(
       area_id: exerciseAreaId,
       is_rest: false,
       goal_id: null,
+      color: 'slate',
       sort_order: 4,
       updated_at: nowMs,
       deleted_at: null,
@@ -123,6 +128,7 @@ export function buildStarterSeed(
       area_id: studyAreaId,
       is_rest: false,
       goal_id: null,
+      color: 'steel',
       sort_order: 5,
       updated_at: nowMs,
       deleted_at: null,
@@ -135,6 +141,7 @@ export function buildStarterSeed(
       area_id: personalAreaId,
       is_rest: true,
       goal_id: null,
+      color: 'default',
       sort_order: 6,
       updated_at: nowMs,
       deleted_at: null,
@@ -177,6 +184,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[0].id,
       title: 'Deep Work',
       category: 'deep_work',
+      color: 'obsidian',
       start_minute: 8 * 60 + 30,
       end_minute: 10 * 60 + 30,
       goal_id: null,
@@ -192,6 +200,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[1].id,
       title: 'Exercise',
       category: 'exercise',
+      color: 'slate',
       start_minute: 12 * 60 + 30,
       end_minute: 13 * 60 + 30,
       goal_id: null,
@@ -207,6 +216,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[2].id,
       title: 'Learning',
       category: 'study',
+      color: 'steel',
       start_minute: 16 * 60,
       end_minute: 17 * 60,
       goal_id: null,
@@ -222,6 +232,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[3].id,
       title: 'Evening Wind-down',
       category: 'rest',
+      color: 'default',
       start_minute: 19 * 60,
       end_minute: 20 * 60,
       goal_id: null,
@@ -237,6 +248,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[4].id,
       title: 'Light Exercise',
       category: 'exercise',
+      color: 'slate',
       start_minute: 10 * 60,
       end_minute: 11 * 60,
       goal_id: null,
@@ -252,6 +264,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[5].id,
       title: 'Reading & Study',
       category: 'study',
+      color: 'steel',
       start_minute: 11 * 60 + 30,
       end_minute: 12 * 60 + 30,
       goal_id: null,
@@ -267,6 +280,7 @@ export function buildStarterSeed(
       template_id: blockTemplates[6].id,
       title: 'Weekly Recovery',
       category: 'rest',
+      color: 'default',
       start_minute: 18 * 60,
       end_minute: 19 * 60,
       goal_id: null,
@@ -279,14 +293,15 @@ export function buildStarterSeed(
 
   const goals: Goal[] = [
     {
-      id: milestoneGoalId,
+      id: mvpGoalId,
       user_id: userId,
       title: 'Ship Core Product MVP',
       area_id: workAreaId,
       area: 'Work',
       target_unit: 'minutes',
       weekly_target: 480, // 8 hours / week
-      has_milestones: true,
+      target_date: addDays(baseDateKey, 14),
+      completed_at: null,
       archived: false,
       updated_at: nowMs,
       deleted_at: null,
@@ -295,12 +310,13 @@ export function buildStarterSeed(
     {
       id: readingGoalId,
       user_id: userId,
-      title: 'Technical Reading',
+      title: 'Learn Systems Design',
       area_id: studyAreaId,
       area: 'Study',
       target_unit: 'minutes',
       weekly_target: 240, // 4 hours / week
-      has_milestones: false,
+      target_date: addDays(baseDateKey, 30),
+      completed_at: null,
       archived: false,
       updated_at: nowMs,
       deleted_at: null,
@@ -309,52 +325,14 @@ export function buildStarterSeed(
     {
       id: exerciseGoalId,
       user_id: userId,
-      title: 'Weekly Training',
+      title: 'Strength & Conditioning',
       area_id: exerciseAreaId,
       area: 'Exercise',
       target_unit: 'sessions',
       weekly_target: 4,
-      has_milestones: false,
+      target_date: null,
+      completed_at: null,
       archived: false,
-      updated_at: nowMs,
-      deleted_at: null,
-      sync_state: 'pending',
-    },
-  ];
-
-  const goalMilestones: GoalMilestone[] = [
-    {
-      id: nextId(),
-      user_id: userId,
-      goal_id: milestoneGoalId,
-      title: 'Define core workflow & data model',
-      sort_order: 0,
-      completed_at: null,
-      due_date: null,
-      updated_at: nowMs,
-      deleted_at: null,
-      sync_state: 'pending',
-    },
-    {
-      id: nextId(),
-      user_id: userId,
-      goal_id: milestoneGoalId,
-      title: 'Build first working prototype',
-      sort_order: 1,
-      completed_at: null,
-      due_date: null,
-      updated_at: nowMs,
-      deleted_at: null,
-      sync_state: 'pending',
-    },
-    {
-      id: nextId(),
-      user_id: userId,
-      goal_id: milestoneGoalId,
-      title: 'Test daily routine & refine friction points',
-      sort_order: 2,
-      completed_at: null,
-      due_date: null,
       updated_at: nowMs,
       deleted_at: null,
       sync_state: 'pending',
@@ -397,5 +375,5 @@ export function buildStarterSeed(
     },
   ];
 
-  return { goalAreas, blockTemplates, dayModes, modeBlocks, goals, goalMilestones, habits };
+  return { goalAreas, blockTemplates, dayModes, modeBlocks, goals, habits };
 }

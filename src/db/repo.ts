@@ -20,7 +20,9 @@ import {
   DEFAULT_GOAL_AREA_KEYS,
   DEFAULT_GOAL_AREA_LABELS,
   categoryFromAreaAndRest,
+  normalizeBlockColor,
   type BlockCategory,
+  type BlockColor,
   type BlockStatus,
   type BlockTemplate,
   type DayBlock,
@@ -30,7 +32,7 @@ import {
   type Goal,
   type GoalArea,
   type GoalAreaRecord,
-  type GoalMilestone,
+  type GoalLifetimeEffort,
   type GoalTargetUnit,
   type Habit,
   type HabitLog,
@@ -76,10 +78,11 @@ function mapBlockTemplate(row: SQLValue[]): BlockTemplate {
     area_id: asString(row[3]),
     is_rest: asBool(row[4]),
     goal_id: asNullableString(row[5]),
-    sort_order: asNumber(row[6]),
-    updated_at: asNumber(row[7]),
-    deleted_at: asNullableNumber(row[8]),
-    sync_state: asString(row[9], 'pending') as SyncState,
+    color: normalizeBlockColor(row[6]),
+    sort_order: asNumber(row[7]),
+    updated_at: asNumber(row[8]),
+    deleted_at: asNullableNumber(row[9]),
+    sync_state: asString(row[10], 'pending') as SyncState,
   };
 }
 
@@ -91,13 +94,14 @@ function mapModeBlock(row: SQLValue[]): ModeBlock {
     template_id: asNullableString(row[3]),
     title: asString(row[4]),
     category: asString(row[5]) as BlockCategory,
-    start_minute: asNumber(row[6]),
-    end_minute: asNumber(row[7]),
-    goal_id: asNullableString(row[8]),
-    sort_order: asNumber(row[9]),
-    updated_at: asNumber(row[10]),
-    deleted_at: asNullableNumber(row[11]),
-    sync_state: asString(row[12], 'pending') as SyncState,
+    color: normalizeBlockColor(row[6]),
+    start_minute: asNumber(row[7]),
+    end_minute: asNumber(row[8]),
+    goal_id: asNullableString(row[9]),
+    sort_order: asNumber(row[10]),
+    updated_at: asNumber(row[11]),
+    deleted_at: asNullableNumber(row[12]),
+    sync_state: asString(row[13], 'pending') as SyncState,
   };
 }
 
@@ -122,26 +126,12 @@ function mapGoal(row: SQLValue[]): Goal {
     area: asString(row[4]) as GoalArea,
     target_unit: asString(row[5]) as GoalTargetUnit,
     weekly_target: asNumber(row[6]),
-    has_milestones: asBool(row[7]),
-    archived: asBool(row[8]),
-    updated_at: asNumber(row[9]),
-    deleted_at: asNullableNumber(row[10]),
-    sync_state: asString(row[11], 'pending') as SyncState,
-  };
-}
-
-function mapGoalMilestone(row: SQLValue[]): GoalMilestone {
-  return {
-    id: asString(row[0]),
-    user_id: asNullableString(row[1]),
-    goal_id: asString(row[2]),
-    title: asString(row[3]),
-    sort_order: asNumber(row[4]),
-    completed_at: asNullableNumber(row[5]),
-    due_date: asNullableString(row[6]),
-    updated_at: asNumber(row[7]),
-    deleted_at: asNullableNumber(row[8]),
-    sync_state: asString(row[9], 'pending') as SyncState,
+    target_date: asNullableString(row[7]),
+    completed_at: asNullableNumber(row[8]),
+    archived: asBool(row[9]),
+    updated_at: asNumber(row[10]),
+    deleted_at: asNullableNumber(row[11]),
+    sync_state: asString(row[12], 'pending') as SyncState,
   };
 }
 
@@ -169,17 +159,18 @@ function mapDayBlock(row: SQLValue[]): DayBlock {
     goal_id: asNullableString(row[4]),
     title: asString(row[5]),
     category: asString(row[6]) as BlockCategory,
-    start_minute: asNumber(row[7]),
-    end_minute: asNumber(row[8]),
-    status: asString(row[9], 'planned') as BlockStatus,
-    actual_minutes: asNumber(row[10]),
-    moved_to_date: asNullableString(row[11]),
-    is_overtime: asBool(row[12]),
-    friction_tag: asNullableString(row[13]) as FrictionTag | null,
-    friction_note: asString(row[14]),
-    updated_at: asNumber(row[15]),
-    deleted_at: asNullableNumber(row[16]),
-    sync_state: asString(row[17], 'pending') as SyncState,
+    color: normalizeBlockColor(row[7]),
+    start_minute: asNumber(row[8]),
+    end_minute: asNumber(row[9]),
+    status: asString(row[10], 'planned') as BlockStatus,
+    actual_minutes: asNumber(row[11]),
+    moved_to_date: asNullableString(row[12]),
+    is_overtime: asBool(row[13]),
+    friction_tag: asNullableString(row[14]) as FrictionTag | null,
+    friction_note: asString(row[15]),
+    updated_at: asNumber(row[16]),
+    deleted_at: asNullableNumber(row[17]),
+    sync_state: asString(row[18], 'pending') as SyncState,
   };
 }
 
@@ -233,9 +224,9 @@ function insertDayInstanceCommand(inst: DayInstance): SQLCommand {
 function insertDayBlockCommand(b: DayBlock): SQLCommand {
   return {
     sql: `INSERT INTO day_blocks
-      (id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+      (id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
        status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [
       b.id,
       b.user_id,
@@ -244,6 +235,7 @@ function insertDayBlockCommand(b: DayBlock): SQLCommand {
       b.goal_id,
       b.title,
       b.category,
+      b.color,
       b.start_minute,
       b.end_minute,
       b.status,
@@ -314,8 +306,8 @@ export async function ensureSeeded(
   for (const g of seed.goals) {
     commands.push({
       sql: `INSERT INTO goals
-        (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         g.id,
         g.user_id,
@@ -324,7 +316,8 @@ export async function ensureSeeded(
         g.area,
         g.target_unit,
         g.weekly_target,
-        Number(g.has_milestones),
+        g.target_date,
+        g.completed_at,
         Number(g.archived),
         g.updated_at,
         g.deleted_at,
@@ -336,8 +329,8 @@ export async function ensureSeeded(
   for (const bt of seed.blockTemplates) {
     commands.push({
       sql: `INSERT INTO block_templates
-        (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, title, area_id, is_rest, goal_id, color, sort_order, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         bt.id,
         bt.user_id,
@@ -345,6 +338,7 @@ export async function ensureSeeded(
         bt.area_id,
         Number(bt.is_rest),
         bt.goal_id,
+        bt.color,
         bt.sort_order,
         bt.updated_at,
         bt.deleted_at,
@@ -356,8 +350,8 @@ export async function ensureSeeded(
   for (const mb of seed.modeBlocks) {
     commands.push({
       sql: `INSERT INTO mode_blocks
-        (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, mode_id, template_id, title, category, color, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         mb.id,
         mb.user_id,
@@ -365,6 +359,7 @@ export async function ensureSeeded(
         mb.template_id,
         mb.title,
         mb.category,
+        mb.color,
         mb.start_minute,
         mb.end_minute,
         mb.goal_id,
@@ -372,26 +367,6 @@ export async function ensureSeeded(
         mb.updated_at,
         mb.deleted_at,
         mb.sync_state,
-      ],
-    });
-  }
-
-  for (const ms of seed.goalMilestones) {
-    commands.push({
-      sql: `INSERT INTO goal_milestones
-        (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [
-        ms.id,
-        ms.user_id,
-        ms.goal_id,
-        ms.title,
-        ms.sort_order,
-        ms.completed_at,
-        ms.due_date,
-        ms.updated_at,
-        ms.deleted_at,
-        ms.sync_state,
       ],
     });
   }
@@ -431,7 +406,6 @@ export async function ensureSeeded(
           goals: seed.goals.map((g) => g.id),
           block_templates: seed.blockTemplates.map((bt) => bt.id),
           mode_blocks: seed.modeBlocks.map((b) => b.id),
-          goal_milestones: seed.goalMilestones.map((ms) => ms.id),
           habits: seed.habits.map((h) => h.id),
         }),
       ],
@@ -506,8 +480,8 @@ export async function ensureUserSeeded(
     for (const g of seed.goals) {
       commands.push({
         sql: `INSERT INTO goals
-          (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           g.id,
           seedOwnerId,
@@ -516,7 +490,8 @@ export async function ensureUserSeeded(
           g.area,
           g.target_unit,
           g.weekly_target,
-          Number(g.has_milestones),
+          g.target_date,
+          g.completed_at,
           Number(g.archived),
           g.updated_at,
           g.deleted_at,
@@ -527,8 +502,8 @@ export async function ensureUserSeeded(
     for (const bt of seed.blockTemplates) {
       commands.push({
         sql: `INSERT INTO block_templates
-          (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, title, area_id, is_rest, goal_id, color, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           bt.id,
           seedOwnerId,
@@ -536,6 +511,7 @@ export async function ensureUserSeeded(
           bt.area_id,
           Number(bt.is_rest),
           bt.goal_id,
+          bt.color,
           bt.sort_order,
           bt.updated_at,
           bt.deleted_at,
@@ -546,8 +522,8 @@ export async function ensureUserSeeded(
     for (const mb of seed.modeBlocks) {
       commands.push({
         sql: `INSERT INTO mode_blocks
-          (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, mode_id, template_id, title, category, color, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           mb.id,
           seedOwnerId,
@@ -555,6 +531,7 @@ export async function ensureUserSeeded(
           mb.template_id,
           mb.title,
           mb.category,
+          mb.color,
           mb.start_minute,
           mb.end_minute,
           mb.goal_id,
@@ -562,25 +539,6 @@ export async function ensureUserSeeded(
           mb.updated_at,
           mb.deleted_at,
           mb.sync_state,
-        ],
-      });
-    }
-    for (const ms of seed.goalMilestones) {
-      commands.push({
-        sql: `INSERT INTO goal_milestones
-          (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        params: [
-          ms.id,
-          seedOwnerId,
-          ms.goal_id,
-          ms.title,
-          ms.sort_order,
-          ms.completed_at,
-          ms.due_date,
-          ms.updated_at,
-          ms.deleted_at,
-          ms.sync_state,
         ],
       });
     }
@@ -619,7 +577,6 @@ export async function ensureUserSeeded(
             goals: seed.goals.map((g) => g.id),
             block_templates: seed.blockTemplates.map((bt) => bt.id),
             mode_blocks: seed.modeBlocks.map((b) => b.id),
-            goal_milestones: seed.goalMilestones.map((ms) => ms.id),
             habits: seed.habits.map((h) => h.id),
           }),
         ],
@@ -669,7 +626,7 @@ export async function listDayModes(db: DbAdapter): Promise<DayMode[]> {
 
 export async function listModeBlocks(db: DbAdapter, modeId: string): Promise<ModeBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, mode_id, template_id, title, category, color, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
      FROM mode_blocks WHERE mode_id = ? AND deleted_at IS NULL ORDER BY start_minute ASC, sort_order ASC`,
     [modeId],
   );
@@ -682,9 +639,9 @@ export class AreaInUseError extends Error {
   constructor(goalCount: number, templateCount = 0) {
     super(
       templateCount > 0 && goalCount > 0
-        ? `Cannot delete area while ${goalCount} goal(s) and ${templateCount} activity template(s) reference it.`
+        ? `Cannot delete area while ${goalCount} goal(s) and ${templateCount} time block template(s) reference it.`
         : templateCount > 0
-          ? `Cannot delete area while ${templateCount} activity template(s) reference it.`
+          ? `Cannot delete area while ${templateCount} time block template(s) reference it.`
           : `Cannot delete area while ${goalCount} goal(s) reference it.`,
     );
     this.name = 'AreaInUseError';
@@ -696,7 +653,7 @@ export class AreaInUseError extends Error {
 export class TemplateInUseError extends Error {
   readonly blockCount: number;
   constructor(blockCount: number) {
-    super(`Cannot delete activity while ${blockCount} day mode block(s) reference it.`);
+    super(`Cannot delete time block template while ${blockCount} day mode block(s) reference it.`);
     this.name = 'TemplateInUseError';
     this.blockCount = blockCount;
   }
@@ -869,18 +826,10 @@ export async function deleteGoalArea(
 
 export async function listGoals(db: DbAdapter): Promise<Goal[]> {
   const res = await db.query(
-    `SELECT id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state
      FROM goals WHERE deleted_at IS NULL`,
   );
   return res.rows.map(mapGoal);
-}
-
-export async function listGoalMilestones(db: DbAdapter): Promise<GoalMilestone[]> {
-  const res = await db.query(
-    `SELECT id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state
-     FROM goal_milestones WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
-  );
-  return res.rows.map(mapGoalMilestone);
 }
 
 export async function listHabits(db: DbAdapter): Promise<Habit[]> {
@@ -902,7 +851,7 @@ async function getDayInstanceRow(db: DbAdapter, dateKey: string): Promise<DayIns
 
 async function listDayBlocksForDate(db: DbAdapter, dateKey: string): Promise<DayBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
             status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
      FROM day_blocks WHERE date_key = ? AND deleted_at IS NULL ORDER BY start_minute ASC, updated_at ASC`,
     [dateKey],
@@ -1104,7 +1053,7 @@ export class BlockOverlapError extends Error {
 
 async function listOccupyingDayBlocks(db: DbAdapter, dateKey: string): Promise<DayBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
             status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
      FROM day_blocks
      WHERE date_key = ? AND deleted_at IS NULL AND status NOT IN ('moved', 'skipped')
@@ -1188,7 +1137,7 @@ export async function moveBlockToDate(
   parseDateKey(targetDateKey);
 
   const res = await db.query(
-    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+    `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
             status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
      FROM day_blocks WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [blockId],
@@ -1282,6 +1231,7 @@ export interface AddAdHocBlockInput {
   dateKey: string;
   title: string;
   category: BlockCategory;
+  color?: BlockColor;
   startMinute: number;
   endMinute: number;
   goalId: string | null;
@@ -1321,6 +1271,7 @@ export async function addAdHocBlock(
     goal_id: input.goalId,
     title: input.title,
     category: input.category,
+    color: normalizeBlockColor(input.color),
     start_minute: input.startMinute,
     end_minute: input.endMinute,
     status: 'planned',
@@ -1403,12 +1354,11 @@ export async function getWeeklyOverview(
   const startKey = dates[0];
   const endKey = dates[dates.length - 1];
 
-  const [goals, milestones, habits, blockRows, habitLogRows] = await Promise.all([
+  const [goals, habits, blockRows, habitLogRows] = await Promise.all([
     listGoals(db),
-    listGoalMilestones(db),
     listHabits(db),
     db.query(
-      `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, start_minute, end_minute,
+      `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
               status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
        FROM day_blocks WHERE date_key >= ? AND date_key <= ? AND deleted_at IS NULL`,
       [startKey, endKey],
@@ -1423,23 +1373,78 @@ export async function getWeeklyOverview(
   return computeWeeklyKaizenSummary(
     startKey,
     goals,
-    milestones,
     habits,
     blockRows.rows.map(mapDayBlock),
     habitLogRows.rows.map(mapHabitLog),
   );
 }
 
-/** List all active activity templates from the global catalog. */
+/** Load habits, time blocks, and habit logs across an inclusive date range for multi-week Kaizen trends. */
+export async function getKaizenRangeData(
+  db: DbAdapter,
+  startDateKey: string,
+  endDateKey: string,
+): Promise<{ habits: Habit[]; blocks: DayBlock[]; habitLogs: HabitLog[] }> {
+  const [habits, blockRows, habitLogRows] = await Promise.all([
+    listHabits(db),
+    db.query(
+      `SELECT id, user_id, date_key, source_mode_block_id, goal_id, title, category, color, start_minute, end_minute,
+              status, actual_minutes, moved_to_date, is_overtime, friction_tag, friction_note, updated_at, deleted_at, sync_state
+       FROM day_blocks WHERE date_key >= ? AND date_key <= ? AND deleted_at IS NULL`,
+      [startDateKey, endDateKey],
+    ),
+    db.query(
+      `SELECT id, user_id, habit_id, date_key, completed, updated_at, deleted_at, sync_state
+       FROM habit_logs WHERE date_key >= ? AND date_key <= ? AND deleted_at IS NULL`,
+      [startDateKey, endDateKey],
+    ),
+  ]);
+  return {
+    habits,
+    blocks: blockRows.rows.map(mapDayBlock),
+    habitLogs: habitLogRows.rows.map(mapHabitLog),
+  };
+}
+
+/** Aggregate cumulative lifetime effort (total minutes & completed sessions) per goal_id. */
+export async function getGoalLifetimeEfforts(
+  db: DbAdapter,
+): Promise<Map<string, GoalLifetimeEffort>> {
+  const res = await db.query(
+    `SELECT goal_id, status, start_minute, end_minute, actual_minutes
+     FROM day_blocks
+     WHERE deleted_at IS NULL AND goal_id IS NOT NULL AND status IN ('done', 'partial')`,
+  );
+  const totals = new Map<string, GoalLifetimeEffort>();
+  for (const row of res.rows) {
+    const goalId = asString(row[0]);
+    if (!goalId) continue;
+    const status = asString(row[1]);
+    const planned = blockDurationMinutes(asNumber(row[2]), asNumber(row[3]));
+    const actual = asNumber(row[4]);
+    const minutes = status === 'done' ? (actual > 0 ? actual : planned) : Math.max(0, actual);
+    const sessions = status === 'done' ? 1 : 0;
+    const prev = totals.get(goalId);
+    if (prev) {
+      prev.total_minutes += minutes;
+      prev.total_sessions += sessions;
+    } else {
+      totals.set(goalId, { total_minutes: minutes, total_sessions: sessions });
+    }
+  }
+  return totals;
+}
+
+/** List all active time block templates from the global catalog. */
 export async function listBlockTemplates(db: DbAdapter): Promise<BlockTemplate[]> {
   const res = await db.query(
-    `SELECT id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, title, area_id, is_rest, goal_id, color, sort_order, updated_at, deleted_at, sync_state
      FROM block_templates WHERE deleted_at IS NULL ORDER BY sort_order ASC, title ASC`,
   );
   return res.rows.map(mapBlockTemplate);
 }
 
-/** Count how many active mode_blocks reference each activity template id. */
+/** Count how many active mode_blocks reference each time block template id. */
 export async function countModeBlocksByTemplate(db: DbAdapter): Promise<Map<string, number>> {
   const res = await db.query(
     `SELECT template_id, COUNT(*) FROM mode_blocks
@@ -1459,9 +1464,10 @@ export interface BlockTemplateInput {
   areaId: string;
   isRest: boolean;
   goalId?: string | null;
+  color?: BlockColor;
 }
 
-/** Create a reusable activity template in the global catalog. */
+/** Create a reusable time block template in the global catalog. */
 export async function createBlockTemplate(
   db: DbAdapter,
   input: BlockTemplateInput,
@@ -1471,7 +1477,7 @@ export async function createBlockTemplate(
 ): Promise<BlockTemplate> {
   const cleanTitle = input.title.trim();
   if (!cleanTitle) {
-    throw new Error('Activity title cannot be empty.');
+    throw new Error('Time block title cannot be empty.');
   }
   const areaRes = await db.query(
     `SELECT id FROM goal_areas WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -1490,6 +1496,7 @@ export async function createBlockTemplate(
     area_id: input.areaId,
     is_rest: input.isRest,
     goal_id: input.goalId?.trim() || null,
+    color: normalizeBlockColor(input.color),
     sort_order: asNumber(maxSortRes.rows[0]?.[0], -1) + 1,
     updated_at: nowMs,
     deleted_at: null,
@@ -1497,8 +1504,8 @@ export async function createBlockTemplate(
   };
   await db.transaction([
     {
-      sql: `INSERT INTO block_templates (id, user_id, title, area_id, is_rest, goal_id, sort_order, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      sql: `INSERT INTO block_templates (id, user_id, title, area_id, is_rest, goal_id, color, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
       params: [
         tpl.id,
         tpl.user_id,
@@ -1506,6 +1513,7 @@ export async function createBlockTemplate(
         tpl.area_id,
         Number(tpl.is_rest),
         tpl.goal_id,
+        tpl.color,
         tpl.sort_order,
         tpl.updated_at,
       ],
@@ -1516,7 +1524,7 @@ export async function createBlockTemplate(
 }
 
 /**
- * Update a reusable activity template and propagate title, derived category, and goal_id
+ * Update a reusable time block template and propagate title, derived category, color, and goal_id
  * to all active `mode_blocks` referencing it (without altering past `day_blocks`).
  */
 export async function updateBlockTemplate(
@@ -1527,7 +1535,7 @@ export async function updateBlockTemplate(
 ): Promise<void> {
   const cleanTitle = input.title.trim();
   if (!cleanTitle) {
-    throw new Error('Activity title cannot be empty.');
+    throw new Error('Time block title cannot be empty.');
   }
   const [tplRes, areaRes] = await Promise.all([
     db.query(`SELECT id FROM block_templates WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [
@@ -1538,7 +1546,7 @@ export async function updateBlockTemplate(
     ]),
   ]);
   if (!tplRes.rows[0]) {
-    throw new Error(`Activity template not found: "${templateId}"`);
+    throw new Error(`Time block template not found: "${templateId}"`);
   }
   if (!areaRes.rows[0]) {
     throw new Error(`Goal area not found: "${input.areaId}"`);
@@ -1546,27 +1554,28 @@ export async function updateBlockTemplate(
   const areaName = asString(areaRes.rows[0][0]);
   const derivedCategory = categoryFromAreaAndRest(areaName, input.isRest);
   const goalId = input.goalId?.trim() || null;
+  const color = normalizeBlockColor(input.color);
 
   await db.transaction([
     {
       sql: `UPDATE block_templates
-            SET title = ?, area_id = ?, is_rest = ?, goal_id = ?,
+            SET title = ?, area_id = ?, is_rest = ?, goal_id = ?, color = ?,
                 updated_at = ?, sync_state = 'pending'
             WHERE id = ? AND deleted_at IS NULL`,
-      params: [cleanTitle, input.areaId, Number(input.isRest), goalId, nowMs, templateId],
+      params: [cleanTitle, input.areaId, Number(input.isRest), goalId, color, nowMs, templateId],
     },
     {
       sql: `UPDATE mode_blocks
-            SET title = ?, category = ?, goal_id = ?,
+            SET title = ?, category = ?, goal_id = ?, color = ?,
                 updated_at = ?, sync_state = 'pending'
             WHERE template_id = ? AND deleted_at IS NULL`,
-      params: [cleanTitle, derivedCategory, goalId, nowMs, templateId],
+      params: [cleanTitle, derivedCategory, goalId, color, nowMs, templateId],
     },
     MARK_GUEST_DIRTY_CMD,
   ]);
 }
 
-/** Soft-delete an activity template only when zero active mode_blocks reference it. */
+/** Soft-delete a time block template only when zero active mode_blocks reference it. */
 export async function deleteBlockTemplate(
   db: DbAdapter,
   templateId: string,
@@ -1594,7 +1603,7 @@ export async function deleteBlockTemplate(
 /** List all active template blocks across all Day Modes. */
 export async function listAllModeBlocks(db: DbAdapter): Promise<ModeBlock[]> {
   const res = await db.query(
-    `SELECT id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
+    `SELECT id, user_id, mode_id, template_id, title, category, color, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state
      FROM mode_blocks WHERE deleted_at IS NULL ORDER BY start_minute ASC, sort_order ASC`,
   );
   return res.rows.map(mapModeBlock);
@@ -1606,7 +1615,7 @@ export interface GoalInput {
   area: GoalArea;
   targetUnit: GoalTargetUnit;
   weeklyTarget: number;
-  hasMilestones: boolean;
+  targetDate?: string | null;
 }
 
 async function resolveGoalAreaForWrite(
@@ -1656,7 +1665,7 @@ async function resolveGoalAreaForWrite(
   };
 }
 
-/** Create a new long-term goal with a weekly measurable target and optional milestones. */
+/** Create a new SMART goal with a weekly commitment and optional deadline. */
 export async function createGoal(
   db: DbAdapter,
   input: GoalInput,
@@ -1664,6 +1673,10 @@ export async function createGoal(
   nextId: IdGenerator = defaultIdGenerator,
   userId: string | null = null,
 ): Promise<Goal> {
+  const checkedDate = normalizeOptionalDateKey(input.targetDate);
+  if (!checkedDate.ok) {
+    throw new Error(`Invalid goal target date: "${input.targetDate}"`);
+  }
   const resolved = await resolveGoalAreaForWrite(db, input, nowMs, nextId, userId);
   const normalizedTarget =
     input.targetUnit === 'sessions'
@@ -1677,7 +1690,8 @@ export async function createGoal(
     area: resolved.areaName,
     target_unit: input.targetUnit,
     weekly_target: normalizedTarget,
-    has_milestones: input.hasMilestones,
+    target_date: checkedDate.value,
+    completed_at: null,
     archived: false,
     updated_at: nowMs,
     deleted_at: null,
@@ -1687,8 +1701,8 @@ export async function createGoal(
   if (resolved.createCommand) commands.push(resolved.createCommand);
   commands.push(
     {
-      sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, 'pending')`,
+      sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, target_date, completed_at, archived, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, 'pending')`,
       params: [
         goal.id,
         goal.user_id,
@@ -1697,7 +1711,7 @@ export async function createGoal(
         goal.area,
         goal.target_unit,
         goal.weekly_target,
-        Number(goal.has_milestones),
+        goal.target_date,
         goal.updated_at,
       ],
     },
@@ -1707,13 +1721,17 @@ export async function createGoal(
   return goal;
 }
 
-/** Update an existing goal's configuration or archived status. */
+/** Update an existing goal's configuration, deadline, or archived status. */
 export async function updateGoal(
   db: DbAdapter,
   goalId: string,
   input: GoalInput & { archived: boolean },
   nowMs: number,
 ): Promise<void> {
+  const checkedDate = normalizeOptionalDateKey(input.targetDate);
+  if (!checkedDate.ok) {
+    throw new Error(`Invalid goal target date: "${input.targetDate}"`);
+  }
   const existing = await db.query(
     `SELECT user_id FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [goalId],
@@ -1728,7 +1746,7 @@ export async function updateGoal(
   commands.push(
     {
       sql: `UPDATE goals
-            SET title = ?, area_id = ?, area = ?, target_unit = ?, weekly_target = ?, has_milestones = ?, archived = ?,
+            SET title = ?, area_id = ?, area = ?, target_unit = ?, weekly_target = ?, target_date = ?, archived = ?,
                 updated_at = ?, sync_state = 'pending'
             WHERE id = ? AND deleted_at IS NULL`,
       params: [
@@ -1739,7 +1757,7 @@ export async function updateGoal(
         input.targetUnit === 'sessions'
           ? Math.max(1, Math.min(7, Math.round(input.weeklyTarget)))
           : Math.max(1, Math.round(input.weeklyTarget)),
-        Number(input.hasMilestones),
+        checkedDate.value,
         Number(input.archived),
         nowMs,
         goalId,
@@ -1748,6 +1766,31 @@ export async function updateGoal(
     MARK_GUEST_DIRTY_CMD,
   );
   await db.transaction(commands);
+}
+
+/** Mark a goal completed (storing `completed_at`) or reopen it (clearing `completed_at`). */
+export async function setGoalCompleted(
+  db: DbAdapter,
+  goalId: string,
+  completed: boolean,
+  nowMs: number,
+): Promise<void> {
+  const existing = await db.query(
+    `SELECT 1 FROM goals WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [goalId],
+  );
+  if (!existing.rows[0]) {
+    throw new Error(`Goal not found: "${goalId}"`);
+  }
+  await db.transaction([
+    {
+      sql: `UPDATE goals
+            SET completed_at = ?, updated_at = ?, sync_state = 'pending'
+            WHERE id = ? AND deleted_at IS NULL`,
+      params: [completed ? nowMs : null, nowMs, goalId],
+    },
+    MARK_GUEST_DIRTY_CMD,
+  ]);
 }
 
 /** Archive a goal by ID without touching or validating unrelated draft fields. */
@@ -1769,125 +1812,6 @@ export async function archiveGoalById(
             SET archived = 1, updated_at = ?, sync_state = 'pending'
             WHERE id = ? AND deleted_at IS NULL`,
       params: [nowMs, goalId],
-    },
-    MARK_GUEST_DIRTY_CMD,
-  ]);
-}
-
-/** Append an ordered milestone to a goal. */
-export async function addGoalMilestone(
-  db: DbAdapter,
-  goalId: string,
-  title: string,
-  nowMs: number,
-  nextId: IdGenerator = defaultIdGenerator,
-  userId: string | null = null,
-  dueDate: string | null = null,
-): Promise<GoalMilestone> {
-  const checkedDate = normalizeOptionalDateKey(dueDate);
-  if (!checkedDate.ok) {
-    throw new Error(`Invalid milestone due date: "${dueDate}"`);
-  }
-  const maxRes = await db.query(
-    `SELECT COALESCE(MAX(sort_order), -1) FROM goal_milestones WHERE goal_id = ? AND deleted_at IS NULL`,
-    [goalId],
-  );
-  const sortOrder = asNumber(maxRes.rows[0]?.[0], -1) + 1;
-  const milestone: GoalMilestone = {
-    id: nextId(),
-    user_id: userId,
-    goal_id: goalId,
-    title,
-    sort_order: sortOrder,
-    completed_at: null,
-    due_date: checkedDate.value,
-    updated_at: nowMs,
-    deleted_at: null,
-    sync_state: 'pending',
-  };
-  await db.transaction([
-    {
-      sql: `INSERT INTO goal_milestones (id, user_id, goal_id, title, sort_order, completed_at, due_date, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, 'pending')`,
-      params: [
-        milestone.id,
-        milestone.user_id,
-        milestone.goal_id,
-        milestone.title,
-        milestone.sort_order,
-        milestone.due_date,
-        milestone.updated_at,
-      ],
-    },
-    MARK_GUEST_DIRTY_CMD,
-  ]);
-  return milestone;
-}
-
-/** Update a goal milestone's title and optional tentative due date (null clears it). */
-export async function updateGoalMilestone(
-  db: DbAdapter,
-  milestoneId: string,
-  title: string,
-  dueDate: string | null,
-  nowMs: number,
-): Promise<void> {
-  const cleanTitle = title.trim();
-  if (!cleanTitle) {
-    throw new Error('Milestone title cannot be empty.');
-  }
-  const checkedDate = normalizeOptionalDateKey(dueDate);
-  if (!checkedDate.ok) {
-    throw new Error(`Invalid milestone due date: "${dueDate}"`);
-  }
-  const existing = await db.query(
-    `SELECT id FROM goal_milestones WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
-    [milestoneId],
-  );
-  if (!existing.rows[0]) {
-    throw new Error(`Milestone not found: "${milestoneId}"`);
-  }
-  await db.transaction([
-    {
-      sql: `UPDATE goal_milestones
-            SET title = ?, due_date = ?, updated_at = ?, sync_state = 'pending'
-            WHERE id = ? AND deleted_at IS NULL`,
-      params: [cleanTitle, checkedDate.value, nowMs, milestoneId],
-    },
-    MARK_GUEST_DIRTY_CMD,
-  ]);
-}
-
-/** Toggle a goal milestone's completion state. */
-export async function toggleGoalMilestone(
-  db: DbAdapter,
-  milestoneId: string,
-  completed: boolean,
-  nowMs: number,
-): Promise<void> {
-  await db.transaction([
-    {
-      sql: `UPDATE goal_milestones
-            SET completed_at = ?, updated_at = ?, sync_state = 'pending'
-            WHERE id = ? AND deleted_at IS NULL`,
-      params: [completed ? nowMs : null, nowMs, milestoneId],
-    },
-    MARK_GUEST_DIRTY_CMD,
-  ]);
-}
-
-/** Soft-delete a goal milestone for cross-device sync. */
-export async function deleteGoalMilestone(
-  db: DbAdapter,
-  milestoneId: string,
-  nowMs: number,
-): Promise<void> {
-  await db.transaction([
-    {
-      sql: `UPDATE goal_milestones
-            SET deleted_at = ?, updated_at = ?, sync_state = 'pending'
-            WHERE id = ? AND deleted_at IS NULL`,
-      params: [nowMs, nowMs, milestoneId],
     },
     MARK_GUEST_DIRTY_CMD,
   ]);
@@ -2004,7 +1928,7 @@ export class LastModeError extends Error {
 }
 
 /**
- * Soft-delete a Day Mode and all of its active `mode_blocks` (freeing catalog activities).
+ * Soft-delete a Day Mode and all of its active `mode_blocks` (freeing catalog time blocks).
  * Promotes the next active mode if the deleted mode was default, keeps historical
  * `day_instances`/`day_blocks` intact, and refuses deleting the last remaining mode.
  */
@@ -2056,12 +1980,13 @@ export interface ModeBlockInput {
   templateId?: string | null;
   title: string;
   category: BlockCategory;
+  color?: BlockColor;
   startMinute: number;
   endMinute: number;
   goalId: string | null;
 }
 
-/** Add a template block to a Day Mode. When `templateId` is provided, derives title/category/goal from the catalog. */
+/** Add a template block to a Day Mode. When `templateId` is provided, derives title/category/color from the catalog (goal_id always null). */
 export async function addModeBlock(
   db: DbAdapter,
   input: ModeBlockInput,
@@ -2086,11 +2011,12 @@ export async function addModeBlock(
   let templateId = input.templateId?.trim() || null;
   let title = input.title;
   let category = input.category;
+  let color = normalizeBlockColor(input.color);
   let goalId = input.goalId;
 
   if (templateId) {
     const tplRes = await db.query(
-      `SELECT bt.id, bt.title, bt.is_rest, bt.goal_id, ga.name
+      `SELECT bt.id, bt.title, bt.is_rest, bt.color, ga.name
        FROM block_templates bt
        JOIN goal_areas ga ON ga.id = bt.area_id
        WHERE bt.id = ? AND bt.deleted_at IS NULL
@@ -2098,12 +2024,13 @@ export async function addModeBlock(
       [templateId],
     );
     if (!tplRes.rows[0]) {
-      throw new Error(`Activity template not found: "${templateId}"`);
+      throw new Error(`Time block template not found: "${templateId}"`);
     }
     templateId = asString(tplRes.rows[0][0]);
     title = asString(tplRes.rows[0][1]);
     category = categoryFromAreaAndRest(asString(tplRes.rows[0][4]), asBool(tplRes.rows[0][2]));
-    goalId = asNullableString(tplRes.rows[0][3]);
+    color = normalizeBlockColor(tplRes.rows[0][3]);
+    goalId = null;
   }
 
   const maxRes = await db.query(
@@ -2118,6 +2045,7 @@ export async function addModeBlock(
     template_id: templateId,
     title,
     category,
+    color,
     start_minute: input.startMinute,
     end_minute: input.endMinute,
     goal_id: goalId,
@@ -2128,8 +2056,8 @@ export async function addModeBlock(
   };
   await db.transaction([
     {
-      sql: `INSERT INTO mode_blocks (id, user_id, mode_id, template_id, title, category, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
+      sql: `INSERT INTO mode_blocks (id, user_id, mode_id, template_id, title, category, color, start_minute, end_minute, goal_id, sort_order, updated_at, deleted_at, sync_state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
       params: [
         block.id,
         block.user_id,
@@ -2137,6 +2065,7 @@ export async function addModeBlock(
         block.template_id,
         block.title,
         block.category,
+        block.color,
         block.start_minute,
         block.end_minute,
         block.goal_id,

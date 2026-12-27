@@ -1,12 +1,13 @@
-import { blockDurationMinutes } from './dates.ts';
+import { addDays, blockDurationMinutes, getIsoWeekStart } from './dates.ts';
 import type {
   DayBlock,
   FrictionStat,
   FrictionTag,
   Goal,
-  GoalMilestone,
   Habit,
   HabitLog,
+  KaizenTrendSummary,
+  KaizenTrendWeek,
   WeeklyKaizenSummary,
 } from './types.ts';
 import { computeWeeklyGoalProgress, computeWeeklyHabitProgress } from './weekly.ts';
@@ -15,12 +16,11 @@ import { computeWeeklyGoalProgress, computeWeeklyHabitProgress } from './weekly.
 export function computeWeeklyKaizenSummary(
   weekStartKey: string,
   goals: Goal[],
-  milestones: GoalMilestone[],
   habits: Habit[],
   weekBlocks: DayBlock[],
   weekHabitLogs: HabitLog[],
 ): WeeklyKaizenSummary {
-  const goalProgress = computeWeeklyGoalProgress(goals, milestones, weekBlocks);
+  const goalProgress = computeWeeklyGoalProgress(goals, weekBlocks);
   const habitProgress = computeWeeklyHabitProgress(habits, weekHabitLogs);
 
   const overallGoalRatio =
@@ -77,5 +77,112 @@ export function computeWeeklyKaizenSummary(
     skipped_blocks: skippedBlocks,
     partial_blocks: partialBlocks,
     friction_stats: frictionStats,
+  };
+}
+
+/** Normalize any window length into one of the supported Kaizen trend ranges (4, 12, or 24 weeks). */
+export function normalizeKaizenWindow(weeks: number): 4 | 12 | 24 {
+  if (weeks >= 24) return 24;
+  if (weeks >= 12) return 12;
+  return 4;
+}
+
+/**
+ * Bucket time blocks and habit logs across `windowWeeks` ordered ISO weeks ending at `anchorWeekStartKey`.
+ * Computes block completion ratio (non-rest completed minutes / planned minutes), habit consistency ratio,
+ * and total productive minutes per week.
+ */
+export function computeMultiWeekKaizenTrend(
+  anchorWeekStartKey: string,
+  windowWeeks: 4 | 12 | 24,
+  habits: Habit[],
+  rangeBlocks: DayBlock[],
+  rangeHabitLogs: HabitLog[],
+): KaizenTrendSummary {
+  const anchorMonday = getIsoWeekStart(anchorWeekStartKey);
+  const startMonday = addDays(anchorMonday, -(windowWeeks - 1) * 7);
+
+  const blocksByWeek = new Map<string, DayBlock[]>();
+  for (const b of rangeBlocks) {
+    if (b.deleted_at !== null || b.category === 'rest') continue;
+    const wk = getIsoWeekStart(b.date_key);
+    const list = blocksByWeek.get(wk);
+    if (list) list.push(b);
+    else blocksByWeek.set(wk, [b]);
+  }
+
+  const logsByWeek = new Map<string, HabitLog[]>();
+  for (const l of rangeHabitLogs) {
+    if (l.deleted_at !== null) continue;
+    const wk = getIsoWeekStart(l.date_key);
+    const list = logsByWeek.get(wk);
+    if (list) list.push(l);
+    else logsByWeek.set(wk, [l]);
+  }
+
+  const weeks: KaizenTrendWeek[] = [];
+  let totalProductiveMinutes = 0;
+  let activeWeeks = 0;
+  let blockRatioSum = 0;
+  let habitRatioSum = 0;
+
+  for (let i = 0; i < windowWeeks; i += 1) {
+    const wk = addDays(startMonday, i * 7);
+    const wkBlocks = blocksByWeek.get(wk) ?? [];
+    const wkLogs = logsByWeek.get(wk) ?? [];
+
+    let plannedMinutes = 0;
+    let productiveMinutes = 0;
+    let completedBlocks = 0;
+
+    for (const b of wkBlocks) {
+      const duration = blockDurationMinutes(b.start_minute, b.end_minute);
+      if (b.status !== 'moved' && b.status !== 'skipped') {
+        plannedMinutes += duration;
+      }
+      if (b.status === 'done') {
+        productiveMinutes += b.actual_minutes > 0 ? b.actual_minutes : duration;
+        completedBlocks += 1;
+      } else if (b.status === 'partial') {
+        productiveMinutes += Math.max(0, b.actual_minutes);
+        completedBlocks += 1;
+      }
+    }
+
+    const blockCompletionRatio =
+      plannedMinutes > 0 ? Math.min(1, productiveMinutes / plannedMinutes) : 0;
+
+    const habitProgress = computeWeeklyHabitProgress(habits, wkLogs);
+    const habitConsistencyRatio =
+      habitProgress.length > 0
+        ? habitProgress.reduce((acc, h) => acc + h.ratio, 0) / habitProgress.length
+        : 0;
+
+    const hasHabitActivity = wkLogs.some((l) => l.completed);
+    if (plannedMinutes > 0 || productiveMinutes > 0 || hasHabitActivity) {
+      activeWeeks += 1;
+      blockRatioSum += blockCompletionRatio;
+      habitRatioSum += habitConsistencyRatio;
+    }
+
+    totalProductiveMinutes += productiveMinutes;
+    weeks.push({
+      week_start_key: wk,
+      block_completion_ratio: blockCompletionRatio,
+      habit_consistency_ratio: habitConsistencyRatio,
+      productive_minutes: productiveMinutes,
+      planned_minutes: plannedMinutes,
+      completed_blocks: completedBlocks,
+      total_blocks: wkBlocks.length,
+    });
+  }
+
+  return {
+    window_weeks: windowWeeks,
+    weeks,
+    avg_block_percent: activeWeeks > 0 ? Math.round((blockRatioSum / activeWeeks) * 100) : 0,
+    avg_habit_percent: activeWeeks > 0 ? Math.round((habitRatioSum / activeWeeks) * 100) : 0,
+    total_productive_minutes: totalProductiveMinutes,
+    active_weeks: activeWeeks,
   };
 }

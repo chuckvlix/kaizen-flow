@@ -1,22 +1,21 @@
 import { blockDurationMinutes } from './dates.ts';
-import { getNextMilestone } from './schedule.ts';
 import type {
   DayBlock,
   Goal,
-  GoalMilestone,
   Habit,
   HabitLog,
   WeeklyGoalProgress,
   WeeklyHabitProgress,
 } from './types.ts';
 
-/** Compute earned weekly progress per active Goal across all blocks in an ISO week. */
+/** Compute earned weekly progress per active (non-archived, non-completed) Goal across an ISO week. */
 export function computeWeeklyGoalProgress(
   goals: Goal[],
-  milestones: GoalMilestone[],
   weekBlocks: DayBlock[],
 ): WeeklyGoalProgress[] {
-  const activeGoals = goals.filter((g) => g.deleted_at === null && !g.archived);
+  const activeGoals = goals.filter(
+    (g) => g.deleted_at === null && !g.archived && g.completed_at === null,
+  );
   const activeBlocks = weekBlocks.filter((b) => b.deleted_at === null && b.goal_id !== null);
 
   return activeGoals.map((goal) => {
@@ -42,7 +41,6 @@ export function computeWeeklyGoalProgress(
     }
 
     const ratio = goal.weekly_target > 0 ? Math.min(1, earned / goal.weekly_target) : 0;
-    const nextMilestone = goal.has_milestones ? getNextMilestone(milestones, goal.id) : null;
 
     return {
       goal_id: goal.id,
@@ -53,7 +51,8 @@ export function computeWeeklyGoalProgress(
       earned,
       partial_count: partialCount,
       ratio,
-      next_milestone_title: nextMilestone?.title ?? null,
+      target_date: goal.target_date,
+      completed_at: goal.completed_at,
     };
   });
 }

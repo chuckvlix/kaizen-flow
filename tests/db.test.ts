@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import type { SQLCommand, SQLExecution, SQLRows, SQLValue, Store } from '../app.contract.d.ts';
 import {
   addAdHocBlock,
-  addGoalMilestone,
   addModeBlock,
   archiveGoalById,
   archiveHabit,
@@ -21,9 +20,9 @@ import {
   deleteBlockTemplate,
   deleteDayMode,
   deleteGoalArea,
-  deleteGoalMilestone,
   deleteModeBlock,
   ensureSeeded,
+  getGoalLifetimeEfforts,
   getKaizenReview,
   getOrCreateDaySchedule,
   getWeeklyOverview,
@@ -32,23 +31,21 @@ import {
   listBlockTemplates,
   listDayModes,
   listGoalAreas,
-  listGoalMilestones,
   listGoals,
   listHabits,
   listModeBlocks,
   moveBlockToDate,
   rescheduleBlockTime,
   saveKaizenReview,
+  setGoalCompleted,
   switchDayMode,
   TemplateInUseError,
-  toggleGoalMilestone,
   toggleHabitLog,
   updateBlockStatus,
   updateBlockTemplate,
   updateDayMode,
   updateGoal,
   updateGoalArea,
-  updateGoalMilestone,
   updateHabit,
   updateModeBlock,
   updateModeBlockTime,
@@ -110,7 +107,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(secondSeed).toBe(false);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(3);
+      expect(Number(versionRow.rows[0][0])).toBe(4);
 
       const modeCount = await adapter.query('SELECT COUNT(*) FROM day_modes');
       expect(Number(modeCount.rows[0][0])).toBe(2);
@@ -135,7 +132,6 @@ describe('SQLite schema, seeding & repository operations', () => {
           area: 'study',
           targetUnit: 'minutes',
           weeklyTarget: 60,
-          hasMilestones: false,
         },
         1600,
       );
@@ -184,7 +180,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       // Mark first block done and second block moved to tomorrow (assigning goals explicitly in Today).
       const goalsList = await listGoals(adapter);
       const mvpGoalRow = goalsList.find((g) => g.title === 'Ship Core Product MVP')!;
-      const readingGoalRow = goalsList.find((g) => g.title === 'Technical Reading')!;
+      const readingGoalRow = goalsList.find((g) => g.title === 'Learn Systems Design')!;
       const deepWork = wednesday.blocks.find((b) => b.category === 'deep_work')!;
       const exercise = wednesday.blocks.find((b) => b.category === 'exercise')!;
       const study = wednesday.blocks.find((b) => b.category === 'study')!;
@@ -248,7 +244,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       // Weekly overview for week starting Monday 2026-12-14
       const overview = await getWeeklyOverview(adapter, '2026-12-14');
       const mvpGoal = overview.goals.find((g) => g.title === 'Ship Core Product MVP')!;
-      const readingGoal = overview.goals.find((g) => g.title === 'Technical Reading')!;
+      const readingGoal = overview.goals.find((g) => g.title === 'Learn Systems Design')!;
 
       expect(mvpGoal.earned).toBe(120 + 45);
       expect(readingGoal.earned).toBe(35);
@@ -313,7 +309,7 @@ describe('SQLite schema, seeding & repository operations', () => {
           area: 'study',
           targetUnit: 'minutes',
           weeklyTarget: 180,
-          hasMilestones: true,
+          targetDate: '2027-01-31',
         },
         2000,
       );
@@ -325,23 +321,21 @@ describe('SQLite schema, seeding & repository operations', () => {
           area: 'study',
           targetUnit: 'minutes',
           weeklyTarget: 210,
-          hasMilestones: true,
+          targetDate: '2027-02-28',
           archived: false,
         },
         2100,
       );
-      const ms1 = await addGoalMilestone(adapter, goal.id, 'Finish grammar module', 2200);
-      const ms2 = await addGoalMilestone(adapter, goal.id, 'Complete 5 speaking sessions', 2300);
-      await toggleGoalMilestone(adapter, ms1.id, true, 2400);
-      await deleteGoalMilestone(adapter, ms2.id, 2500);
+      await setGoalCompleted(adapter, goal.id, true, 2400);
 
       const goals = await listGoals(adapter);
       const updatedGoal = goals.find((g) => g.id === goal.id)!;
       expect(updatedGoal.title).toBe('Spanish B2');
       expect(updatedGoal.weekly_target).toBe(210);
-      const milestones = (await listGoalMilestones(adapter)).filter((m) => m.goal_id === goal.id);
-      expect(milestones).toHaveLength(1);
-      expect(milestones[0].completed_at).toBe(2400);
+      expect(updatedGoal.target_date).toBe('2027-02-28');
+      expect(updatedGoal.completed_at).toBe(2400);
+      await setGoalCompleted(adapter, goal.id, false, 2500);
+      expect((await listGoals(adapter)).find((g) => g.id === goal.id)!.completed_at).toBeNull();
 
       // Day modes, template blocks & habits CRUD
       const lightMode = await createDayMode(
@@ -513,7 +507,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await ensureSeeded(adapter, 1000);
       const goal = await createGoal(
         adapter,
-        { title: 'Keep Title', area: 'work', targetUnit: 'minutes', weeklyTarget: 120, hasMilestones: true },
+        { title: 'Keep Title', area: 'work', targetUnit: 'minutes', weeklyTarget: 120 },
         1500,
       );
       await archiveGoalById(adapter, goal.id, 1600);
@@ -682,7 +676,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await migrateDb(adapter);
 
       const versionRow = await adapter.query('PRAGMA user_version');
-      expect(Number(versionRow.rows[0][0])).toBe(3);
+      expect(Number(versionRow.rows[0][0])).toBe(4);
 
       const areasRes = await adapter.query(
         `SELECT id, user_id, name, sort_order FROM goal_areas WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
@@ -703,10 +697,17 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(String(goalsRes.rows[1][0])).toBe('g-work');
       expect(String(goalsRes.rows[1][2])).toBe('Work');
 
-      const msCols = await adapter.query('PRAGMA table_info(goal_milestones)');
-      expect(msCols.rows.some((r) => String(r[1]) === 'due_date')).toBe(true);
-      const msRes = await adapter.query(`SELECT due_date FROM goal_milestones WHERE id = 'ms-1'`);
-      expect(msRes.rows[0][0]).toBeNull();
+      const tablesAfter = await adapter.query(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'goal_milestones'`,
+      );
+      expect(tablesAfter.rows).toHaveLength(0);
+      const goalCols = await adapter.query('PRAGMA table_info(goals)');
+      expect(goalCols.rows.some((r) => String(r[1]) === 'target_date')).toBe(true);
+      expect(goalCols.rows.some((r) => String(r[1]) === 'completed_at')).toBe(true);
+      for (const tbl of ['block_templates', 'mode_blocks', 'day_blocks']) {
+        const cols = await adapter.query(`PRAGMA table_info(${tbl})`);
+        expect(cols.rows.some((r) => String(r[1]) === 'color')).toBe(true);
+      }
     } finally {
       raw.close();
     }
@@ -728,7 +729,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       // Rename updates both goal_areas and referencing goals.area.
       const activeGoal = await createGoal(
         adapter,
-        { title: 'Build emergency fund', areaId: finance.id, area: '', targetUnit: 'sessions', weeklyTarget: 1, hasMilestones: false },
+        { title: 'Build emergency fund', areaId: finance.id, area: '', targetUnit: 'sessions', weeklyTarget: 1 },
         1300,
       );
       await updateGoalArea(adapter, finance.id, 'Personal Finance', 1400);
@@ -756,39 +757,36 @@ describe('SQLite schema, seeding & repository operations', () => {
     }
   });
 
-  test('supports optional due_date on goal milestones, editing title/date, and clearing date', async () => {
+  test('supports optional target_date on SMART goals, rejects invalid dates, and computes lifetime efforts', async () => {
     const { adapter, raw } = createMemoryDb();
     try {
       await migrateDb(adapter);
       await ensureSeeded(adapter, 1000);
-      const goals = await listGoals(adapter);
-      const goal = goals[0];
-
-      // Add without due date and with valid due date.
-      const mNoDate = await addGoalMilestone(adapter, goal.id, 'Draft outline', 1100, undefined, 'u-1', null);
-      const mWithDate = await addGoalMilestone(adapter, goal.id, 'Ship beta', 1200, undefined, 'u-1', '2027-01-15');
-      expect(mNoDate.due_date).toBeNull();
-      expect(mWithDate.due_date).toBe('2027-01-15');
-
-      // Reject non-existent date.
       await expect(
-        addGoalMilestone(adapter, goal.id, 'Bad date', 1300, undefined, 'u-1', '2026-02-30'),
+        createGoal(adapter, { title: 'Bad date', area: 'work', targetUnit: 'minutes', weeklyTarget: 60, targetDate: '2026-02-30' }, 1100),
       ).rejects.toThrow();
 
-      // Edit title and due date.
-      await updateGoalMilestone(adapter, mNoDate.id, 'Finalize outline', '2027-01-20', 1400);
-      let milestones = await listGoalMilestones(adapter);
-      const edited = milestones.find((m) => m.id === mNoDate.id)!;
-      expect(edited.title).toBe('Finalize outline');
-      expect(edited.due_date).toBe('2027-01-20');
-      expect(edited.sync_state).toBe('pending');
+      const g = await createGoal(
+        adapter,
+        { title: 'Workout App', area: 'work', targetUnit: 'minutes', weeklyTarget: 300, targetDate: '2027-01-15' },
+        1200,
+      );
+      expect(g.target_date).toBe('2027-01-15');
 
-      // Clear due date back to null.
-      await updateGoalMilestone(adapter, mWithDate.id, 'Ship beta v1', null, 1500);
-      milestones = await listGoalMilestones(adapter);
-      const cleared = milestones.find((m) => m.id === mWithDate.id)!;
-      expect(cleared.title).toBe('Ship beta v1');
-      expect(cleared.due_date).toBeNull();
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1300);
+      await updateBlockStatus(adapter, wed.blocks[0].id, 'done', 90, null, '', 1400, g.id);
+      await updateBlockStatus(adapter, wed.blocks[1].id, 'partial', 35, null, '', 1500, g.id);
+      const efforts = await getGoalLifetimeEfforts(adapter);
+      expect(efforts.get(g.id)).toEqual({ total_minutes: 125, total_sessions: 1 });
+
+      // Clear target_date back to null.
+      await updateGoal(
+        adapter,
+        g.id,
+        { title: 'Workout App', area: 'work', targetUnit: 'minutes', weeklyTarget: 300, targetDate: null, archived: false },
+        1600,
+      );
+      expect((await listGoals(adapter)).find((x) => x.id === g.id)?.target_date).toBeNull();
     } finally {
       raw.close();
     }
@@ -802,7 +800,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       const modes = await listDayModes(adapter);
       const workday = modes.find((m) => m.name === 'Workday')!;
 
-      // Workday has 08:30–10:30 Morning Deep Work.
+      // Workday has 08:30–10:30 Deep Work.
       await expect(
         addModeBlock(
           adapter,
@@ -839,7 +837,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       // Self-shift succeeds.
       await rescheduleBlockTime(adapter, deepWork.id, 8 * 60, 10 * 60, null, '', 1600);
 
-      // Skipping Strength & Cardio frees its slot for rescheduling.
+      // Skipping Exercise frees its slot for rescheduling.
       await updateBlockStatus(adapter, strength.id, 'skipped', null, null, '', 1700);
       await rescheduleBlockTime(adapter, deepWork.id, 12 * 60 + 30, 13 * 60 + 30, null, '', 1800);
 
@@ -896,14 +894,14 @@ describe('SQLite schema, seeding & repository operations', () => {
 
       const highSess = await createGoal(
         adapter,
-        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 12, hasMilestones: false },
+        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 12 },
         1100,
       );
       expect(highSess.weekly_target).toBe(7);
 
       const lowSess = await createGoal(
         adapter,
-        { title: 'Stretch', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 0, hasMilestones: false },
+        { title: 'Stretch', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 0 },
         1200,
       );
       expect(lowSess.weekly_target).toBe(1);
@@ -911,7 +909,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await updateGoal(
         adapter,
         highSess.id,
-        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 9, hasMilestones: false, archived: false },
+        { title: 'Run', area: 'exercise', targetUnit: 'sessions', weeklyTarget: 9, archived: false },
         1300,
       );
       const updatedSess = (await listGoals(adapter)).find((g) => g.id === highSess.id)!;
@@ -919,7 +917,7 @@ describe('SQLite schema, seeding & repository operations', () => {
 
       const minsGoal = await createGoal(
         adapter,
-        { title: 'Deep Work', area: 'work', targetUnit: 'minutes', weeklyTarget: 300, hasMilestones: false },
+        { title: 'Deep Work', area: 'work', targetUnit: 'minutes', weeklyTarget: 300 },
         1400,
       );
       expect(minsGoal.weekly_target).toBe(300);
@@ -1018,6 +1016,19 @@ describe('SQLite schema, seeding & repository operations', () => {
           )`,
         },
         {
+          sql: `CREATE TABLE day_blocks (
+            id TEXT PRIMARY KEY, user_id TEXT NULL, date_key TEXT NOT NULL, source_mode_block_id TEXT NULL,
+            goal_id TEXT NULL, title TEXT NOT NULL, category TEXT NOT NULL, start_minute INTEGER NOT NULL,
+            end_minute INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'planned', actual_minutes INTEGER NOT NULL DEFAULT 0,
+            moved_to_date TEXT NULL, is_overtime INTEGER NOT NULL DEFAULT 0, friction_tag TEXT NULL,
+            friction_note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL, deleted_at INTEGER NULL,
+            sync_state TEXT NOT NULL DEFAULT 'pending'
+          )`,
+        },
+        {
+          sql: `CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+        },
+        {
           sql: `INSERT INTO goal_areas (id, user_id, name, sort_order, updated_at, deleted_at, sync_state)
                 VALUES ('a-work', 'u-1', 'Work', 0, 1000, NULL, 'synced'),
                        ('a-personal', 'u-1', 'Personal', 1, 1000, NULL, 'synced')`,
@@ -1039,7 +1050,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await migrateDb(adapter);
 
       const ver = await adapter.query('PRAGMA user_version');
-      expect(Number(ver.rows[0][0])).toBe(3);
+      expect(Number(ver.rows[0][0])).toBe(4);
 
       const templates = await listBlockTemplates(adapter);
       expect(templates).toHaveLength(2);
@@ -1072,15 +1083,16 @@ describe('SQLite schema, seeding & repository operations', () => {
       const weekend = modes.find((m) => m.name === 'Weekend')!;
       const goals = await listGoals(adapter);
 
-      // Create activity template referencing Creative (0 goals, 1 template).
+      // Create time block template referencing Creative (0 goals, 1 template) with muted sage color.
       const tpl = await createBlockTemplate(
         adapter,
-        { title: 'Sketch Session', areaId: customArea.id, isRest: false, goalId: goals[0].id },
+        { title: 'Sketch Session', areaId: customArea.id, isRest: false, goalId: goals[0].id, color: 'sage' },
         1200,
         undefined,
         'u-1',
       );
       expect(tpl.sync_state).toBe('pending');
+      expect(tpl.color).toBe('sage');
       expect((await countTemplatesByArea(adapter)).get(customArea.id)).toBe(1);
 
       // Deleting Creative area must be blocked by Template reference even though it has 0 goals.
@@ -1088,7 +1100,7 @@ describe('SQLite schema, seeding & repository operations', () => {
         AreaInUseError,
       );
 
-      // Add mode block referencing tpl.
+      // Add mode block referencing tpl (copies color, leaves goal_id null).
       const mb = await addModeBlock(
         adapter,
         {
@@ -1105,35 +1117,39 @@ describe('SQLite schema, seeding & repository operations', () => {
         'u-1',
       );
       expect(mb.title).toBe('Sketch Session');
-      expect(mb.goal_id).toBe(goals[0].id);
+      expect(mb.color).toBe('sage');
+      expect(mb.goal_id).toBeNull();
       expect(mb.template_id).toBe(tpl.id);
       expect((await countModeBlocksByTemplate(adapter)).get(tpl.id)).toBe(1);
 
-      // Materialize Saturday 2026-12-19 to ensure day_blocks stay untouched on template edit.
+      // Materialize Saturday 2026-12-19 to ensure day_blocks snapshot color and stay untouched on template edit.
       const saturday = await getOrCreateDaySchedule(adapter, '2026-12-19', 1400);
       const satBlock = saturday.blocks.find((b) => b.source_mode_block_id === mb.id)!;
       expect(satBlock.title).toBe('Sketch Session');
+      expect(satBlock.color).toBe('sage');
 
       // Deleting template while referenced by mode block fails with TemplateInUseError.
       await expect(deleteBlockTemplate(adapter, tpl.id, 1450)).rejects.toBeInstanceOf(
         TemplateInUseError,
       );
 
-      // Updating template propagates to mode_blocks but leaves materialized day_blocks unchanged.
+      // Updating template propagates color/title to mode_blocks but leaves materialized day_blocks unchanged.
       await updateBlockTemplate(
         adapter,
         tpl.id,
-        { title: 'Deep Design Rest', areaId: workArea.id, isRest: true, goalId: null },
+        { title: 'Deep Design Rest', areaId: workArea.id, isRest: true, goalId: null, color: 'sand' },
         1500,
       );
       const updatedMb = (await listModeBlocks(adapter, weekend.id)).find((b) => b.id === mb.id)!;
       expect(updatedMb.title).toBe('Deep Design Rest');
       expect(updatedMb.category).toBe('rest');
+      expect(updatedMb.color).toBe('sand');
       expect(updatedMb.goal_id).toBeNull();
       expect(updatedMb.sync_state).toBe('pending');
 
       const satAfter = await getOrCreateDaySchedule(adapter, '2026-12-19', 1550);
       expect(satAfter.blocks.find((b) => b.id === satBlock.id)?.title).toBe('Sketch Session');
+      expect(satAfter.blocks.find((b) => b.id === satBlock.id)?.color).toBe('sage');
 
       // updateModeBlockTime only updates start/end and rejects overlap.
       await updateModeBlockTime(adapter, mb.id, 15 * 60, 16 * 60, 1600);
@@ -1162,7 +1178,7 @@ describe('SQLite schema, seeding & repository operations', () => {
       await ensureSeeded(adapter, 1000);
       const goals = await listGoals(adapter);
       const mvp = goals.find((g) => g.title === 'Ship Core Product MVP')!;
-      const reading = goals.find((g) => g.title === 'Technical Reading')!;
+      const reading = goals.find((g) => g.title === 'Learn Systems Design')!;
       const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1100);
       const learning = wed.blocks.find((b) => b.title === 'Learning')!;
 
@@ -1277,7 +1293,6 @@ describe('SQLite schema, seeding & repository operations', () => {
       expect(deepWork.goalId).toBe('');
       expect(deepWork.areaLabel).toBe('Work');
       expect(deepWork.areaId).toBe(mvpGoal.areaId);
-      expect(mvpGoal.nextMilestone).toBe('Define core workflow & data model');
       expect(view.weeklyGoalPercent).toBe(0);
 
       await todaySources.setBlockStatus(
@@ -1287,7 +1302,6 @@ describe('SQLite schema, seeding & repository operations', () => {
       );
       view = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
       expect(view.blocks.find((b) => b.id === deepWork.id)?.goalId).toBe(mvpGoal.id);
-      expect(view.blocks.find((b) => b.id === deepWork.id)?.nextMilestone).toBe('Define core workflow & data model');
       expect(view.weeklyGoalPercent).toBe(8);
 
       // Clearing goal back to empty string resets weekly progress.

@@ -8,7 +8,6 @@ import {
   listBlockTemplates,
   listDayModes,
   listGoalAreas,
-  listGoalMilestones,
   listGoals,
   moveBlockToDate,
   rescheduleBlockTime,
@@ -18,7 +17,6 @@ import {
 } from '../../db/repo.ts';
 import { isBakeStorageError, sqliteGrants, useDb } from '../../db/sqlite.ts';
 import { addDays, blockDurationMinutes, formatMinute, getIsoWeekStart, parseDateKey } from '../../domain/dates.ts';
-import { getNextMilestone } from '../../domain/schedule.ts';
 import { evaluateShutdownState } from '../../domain/shutdown.ts';
 import type { BlockStatus } from '../../domain/types.ts';
 import { getStoredSession } from '../../supabase/auth.ts';
@@ -97,10 +95,9 @@ export const todaySources: Pick<
           undefined,
           session.user.id,
         );
-        const [modes, goals, milestones, areas, modeBlocks, templates, weekly] = await Promise.all([
+        const [modes, goals, areas, modeBlocks, templates, weekly] = await Promise.all([
           listDayModes(db),
           listGoals(db),
-          listGoalMilestones(db),
           listGoalAreas(db),
           listAllModeBlocks(db),
           listBlockTemplates(db),
@@ -164,21 +161,16 @@ export const todaySources: Pick<
             shutdownLabel: formatMinute(m.shutdown_minute),
           })),
           goals: goals
-            .filter((g) => !g.archived)
-            .map((g) => {
-              const nextMs = g.has_milestones ? getNextMilestone(milestones, g.id) : null;
-              return {
-                id: g.id,
-                title: g.title,
-                areaId: g.area_id,
-                areaName: areaById.get(g.area_id)?.name ?? g.area,
-                nextMilestone: nextMs?.title ?? '',
-              };
-            }),
+            .filter((g) => !g.archived && g.completed_at === null)
+            .map((g) => ({
+              id: g.id,
+              title: g.title,
+              areaId: g.area_id,
+              areaName: areaById.get(g.area_id)?.name ?? g.area,
+              nextMilestone: '',
+            })),
           blocks: schedule.blocks.map((b) => {
             const goal = b.goal_id ? goalById.get(b.goal_id) : undefined;
-            const nextMs =
-              goal && goal.has_milestones ? getNextMilestone(milestones, goal.id) : null;
             const frictionTag = b.friction_tag ?? '';
             const resolvedArea = resolveBlockArea(b);
             return {
@@ -202,7 +194,7 @@ export const todaySources: Pick<
               frictionNote: b.friction_note,
               goalId: b.goal_id ?? '',
               goalTitle: goal?.title ?? '',
-              nextMilestone: nextMs?.title ?? '',
+              nextMilestone: '',
               hasTelemetry: b.is_overtime || frictionTag !== '',
             };
           }),
@@ -230,7 +222,7 @@ export const todaySources: Pick<
                 : `${g.earned}`,
             targetLabel: formatGoalTargetLabel(g.target_unit, g.weekly_target, locale),
             ratio: g.ratio,
-            nextMilestone: g.next_milestone_title ?? '',
+            nextMilestone: '',
           })),
           weeklyGoalPercent: Math.round(weekly.overall_goal_ratio * 100),
           weeklyHabitPercent: Math.round(weekly.overall_habit_ratio * 100),

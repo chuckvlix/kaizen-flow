@@ -1,4 +1,5 @@
 import type { SQLValue } from '../../app.contract.d.ts';
+import { normalizeBlockColor } from '../domain/types.ts';
 
 /** Synced tables ordered strictly by foreign-key dependency order. */
 export const SYNC_TABLES = [
@@ -7,7 +8,6 @@ export const SYNC_TABLES = [
   'goals',
   'block_templates',
   'mode_blocks',
-  'goal_milestones',
   'day_instances',
   'day_blocks',
   'habits',
@@ -68,12 +68,13 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'area',
       'target_unit',
       'weekly_target',
-      'has_milestones',
+      'target_date',
+      'completed_at',
       'archived',
       'updated_at',
       'deleted_at',
     ],
-    boolColumns: new Set(['has_milestones', 'archived']),
+    boolColumns: new Set(['archived']),
   },
   block_templates: {
     sqliteColumns: [
@@ -83,6 +84,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'area_id',
       'is_rest',
       'goal_id',
+      'color',
       'sort_order',
       'updated_at',
       'deleted_at',
@@ -97,24 +99,11 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'template_id',
       'title',
       'category',
+      'color',
       'start_minute',
       'end_minute',
       'goal_id',
       'sort_order',
-      'updated_at',
-      'deleted_at',
-    ],
-    boolColumns: new Set(),
-  },
-  goal_milestones: {
-    sqliteColumns: [
-      'id',
-      'user_id',
-      'goal_id',
-      'title',
-      'sort_order',
-      'completed_at',
-      'due_date',
       'updated_at',
       'deleted_at',
     ],
@@ -145,6 +134,7 @@ export const TABLE_SPECS: Record<SyncTable, TableCodecSpec> = {
       'goal_id',
       'title',
       'category',
+      'color',
       'start_minute',
       'end_minute',
       'status',
@@ -268,6 +258,8 @@ export function remoteRowToSqliteParams(table: SyncTable, remote: RemoteRow): SQ
       params.push(JSON.stringify(arr));
     } else if (spec.boolColumns.has(col)) {
       params.push(val ? 1 : 0);
+    } else if (col === 'color') {
+      params.push(normalizeBlockColor(val));
     } else if (INTEGER_COLUMNS.has(col)) {
       params.push(val === null || val === undefined ? null : toIntegerValue(val, table, col));
     } else {

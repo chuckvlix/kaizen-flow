@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Ordered DDL statements for Kaizen Flow's local SQLite v1 baseline schema. */
 export const SCHEMA_STATEMENTS: string[] = [

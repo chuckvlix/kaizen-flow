@@ -9,14 +9,13 @@ import {
   normalizeOptionalDateKey,
   parseDateKey,
 } from '../src/domain/dates.ts';
-import { computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
+import { computeMultiWeekKaizenTrend, computeWeeklyKaizenSummary } from '../src/domain/kaizen.ts';
 import {
   computeNonOverlappingMove,
   computeNonOverlappingResizeEnd,
   computeNonOverlappingResizeStart,
   createDayInstance,
   findOverlappingBlock,
-  getNextMilestone,
   materializeDayBlocks,
   planModeSwitch,
   planMoveBlockToDate,
@@ -161,16 +160,10 @@ describe('schedule materialization & flexible instances', () => {
 });
 
 describe('weekly goals, habits, shutdown & kaizen', () => {
-  test('computes hybrid weekly goal progress (minutes, partial minutes, sessions, next milestone)', () => {
+  test('computes hybrid weekly goal progress (minutes, partial minutes, sessions, target_date) and excludes completed goals', () => {
     const nextId = seqId();
     const seed = buildStarterSeed(1000, nextId);
     const [mvpGoal, readingGoal, exerciseGoal] = seed.goals;
-
-    // Complete first milestone on MVP goal
-    seed.goalMilestones[0].completed_at = 5000;
-    expect(getNextMilestone(seed.goalMilestones, mvpGoal.id)?.title).toBe(
-      'Build first working prototype',
-    );
 
     const weekBlocks: DayBlock[] = [
       {
@@ -181,6 +174,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: mvpGoal.id,
         title: 'Deep Work',
         category: 'deep_work',
+        color: 'obsidian',
         start_minute: 510,
         end_minute: 630,
         status: 'done',
@@ -201,6 +195,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: mvpGoal.id,
         title: 'Deep Work',
         category: 'deep_work',
+        color: 'obsidian',
         start_minute: 510,
         end_minute: 630,
         status: 'partial',
@@ -221,6 +216,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: readingGoal.id,
         title: 'Reading',
         category: 'study',
+        color: 'steel',
         start_minute: 960,
         end_minute: 1020,
         status: 'skipped',
@@ -241,6 +237,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: exerciseGoal.id,
         title: 'Workout',
         category: 'exercise',
+        color: 'slate',
         start_minute: 750,
         end_minute: 810,
         status: 'done',
@@ -255,18 +252,20 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
       },
     ];
 
-    const progress = computeWeeklyGoalProgress(seed.goals, seed.goalMilestones, weekBlocks);
+    const progress = computeWeeklyGoalProgress(seed.goals, weekBlocks);
     const mvpProg = progress.find((p) => p.goal_id === mvpGoal.id)!;
     const readProg = progress.find((p) => p.goal_id === readingGoal.id)!;
     const exProg = progress.find((p) => p.goal_id === exerciseGoal.id)!;
 
     expect(mvpProg.earned).toBe(180);
     expect(mvpProg.partial_count).toBe(1);
-    expect(mvpProg.next_milestone_title).toBe('Build first working prototype');
+    expect(mvpProg.target_date).toBe(mvpGoal.target_date);
     expect(readProg.earned).toBe(0);
-    expect(readProg.next_milestone_title).toBeNull();
     expect(exProg.earned).toBe(1);
     expect(exProg.ratio).toBe(0.25);
+
+    const completedGoals = seed.goals.map((g, i) => (i === 0 ? { ...g, completed_at: 5000 } : g));
+    expect(computeWeeklyGoalProgress(completedGoals, weekBlocks).some((p) => p.goal_id === mvpGoal.id)).toBe(false);
 
     const habitLogs: HabitLog[] = [
       {
@@ -332,6 +331,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: seed.goals[0].id,
         title: 'Release hotfix',
         category: 'deep_work',
+        color: 'obsidian',
         start_minute: 1170,
         end_minute: 1230,
         status: 'done',
@@ -352,6 +352,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: seed.goals[1].id,
         title: 'Reading',
         category: 'study',
+        color: 'steel',
         start_minute: 960,
         end_minute: 1020,
         status: 'moved',
@@ -372,6 +373,7 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
         goal_id: seed.goals[1].id,
         title: 'Reading',
         category: 'study',
+        color: 'steel',
         start_minute: 960,
         end_minute: 1020,
         status: 'partial',
@@ -389,7 +391,6 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
     const summary = computeWeeklyKaizenSummary(
       '2026-12-14',
       seed.goals,
-      seed.goalMilestones,
       seed.habits,
       weekBlocks,
       [],
@@ -398,6 +399,15 @@ describe('weekly goals, habits, shutdown & kaizen', () => {
     expect(summary.overtime_blocks).toBe(1);
     expect(summary.overtime_minutes).toBe(60);
     expect(summary.moved_blocks).toBe(1);
+
+    const trend = computeMultiWeekKaizenTrend('2026-12-14', 4, seed.habits, weekBlocks, []);
+    expect(trend.weeks).toHaveLength(4);
+    expect(trend.weeks[3].week_start_key).toBe('2026-12-14');
+    expect(trend.weeks[3].productive_minutes).toBe(85);
+    expect(trend.active_weeks).toBe(1);
+    expect(trend.total_productive_minutes).toBe(85);
+    expect(computeMultiWeekKaizenTrend('2026-12-14', 12, seed.habits, [], []).weeks).toHaveLength(12);
+    expect(computeMultiWeekKaizenTrend('2026-12-14', 24, seed.habits, [], []).weeks).toHaveLength(24);
     expect(summary.partial_blocks).toBe(1);
     expect(summary.friction_stats).toEqual([
       { tag: 'urgent_deadline', count: 2 },

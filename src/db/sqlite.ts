@@ -162,8 +162,31 @@ export async function migrateDb(db: DbAdapter): Promise<void> {
     await db.transaction(v3Commands);
 
     const backfillCommands = await buildV3BackfillCommands(db);
-    backfillCommands.push({ sql: `PRAGMA user_version = ${SCHEMA_VERSION}` });
+    backfillCommands.push({ sql: 'PRAGMA user_version = 3' });
     await db.transaction(backfillCommands);
+  }
+
+  if (currentVersion < 4) {
+    const v4Commands: SQLCommand[] = [
+      { sql: 'DROP INDEX IF EXISTS idx_goal_milestones_goal' },
+      { sql: 'DROP TABLE IF EXISTS goal_milestones' },
+      { sql: `DELETE FROM sync_meta WHERE key = 'cursor:goal_milestones'` },
+    ];
+    const goalCols = await getTableColumns(db, 'goals');
+    if (!goalCols.has('target_date')) {
+      v4Commands.push({ sql: 'ALTER TABLE goals ADD COLUMN target_date TEXT NULL' });
+    }
+    if (!goalCols.has('completed_at')) {
+      v4Commands.push({ sql: 'ALTER TABLE goals ADD COLUMN completed_at INTEGER NULL' });
+    }
+    for (const table of ['block_templates', 'mode_blocks', 'day_blocks'] as const) {
+      const cols = await getTableColumns(db, table);
+      if (!cols.has('color')) {
+        v4Commands.push({ sql: `ALTER TABLE ${table} ADD COLUMN color TEXT NOT NULL DEFAULT 'default'` });
+      }
+    }
+    v4Commands.push({ sql: `PRAGMA user_version = ${SCHEMA_VERSION}` });
+    await db.transaction(v4Commands);
   }
 }
 
@@ -244,7 +267,7 @@ async function buildV3BackfillCommands(db: DbAdapter): Promise<SQLCommand[]> {
     const mbId = asString(row[0]);
     const userId = asNullableString(row[1]);
     const userKey = userId ?? '';
-    const title = asString(row[2]).trim() || 'Activity';
+    const title = asString(row[2]).trim() || 'Time Block';
     const category = asString(row[3], 'custom');
     const goalId = asNullableString(row[4]);
     const updatedAt = asNumber(row[6], nowMs);

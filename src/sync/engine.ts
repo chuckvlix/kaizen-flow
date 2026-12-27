@@ -184,7 +184,6 @@ interface SeedRowIds {
   goals?: string[];
   block_templates?: string[];
   mode_blocks?: string[];
-  goal_milestones?: string[];
   habits?: string[];
 }
 
@@ -216,7 +215,6 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
   const goalIds = Array.isArray(seedIds.goals) ? seedIds.goals : [];
   const blockTemplateIds = Array.isArray(seedIds.block_templates) ? seedIds.block_templates : [];
   const modeBlockIds = Array.isArray(seedIds.mode_blocks) ? seedIds.mode_blocks : [];
-  const milestoneIds = Array.isArray(seedIds.goal_milestones) ? seedIds.goal_milestones : [];
   const habitIds = Array.isArray(seedIds.habits) ? seedIds.habits : [];
 
   const commands: SQLCommand[] = [];
@@ -269,17 +267,6 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
     });
   }
 
-  if (milestoneIds.length > 0) {
-    commands.push({
-      sql: `DELETE FROM goal_milestones
-            WHERE user_id IS NULL
-              AND id IN (${sqlPlaceholders(milestoneIds.length)})
-              AND updated_at = ?
-              AND deleted_at IS NULL`,
-      params: [...milestoneIds, seedCreatedAt],
-    });
-  }
-
   if (habitIds.length > 0) {
     commands.push({
       sql: `DELETE FROM habits
@@ -299,7 +286,6 @@ export async function pruneUntouchedSeedRows(db: DbAdapter): Promise<void> {
               AND id IN (${sqlPlaceholders(goalIds.length)})
               AND updated_at = ?
               AND deleted_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM goal_milestones gm WHERE gm.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM block_templates bt WHERE bt.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM mode_blocks mb WHERE mb.goal_id = goals.id)
               AND NOT EXISTS (SELECT 1 FROM day_blocks db2 WHERE db2.goal_id = goals.id)`,

@@ -1,7 +1,7 @@
 import { Database as BunSqlite } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { SQLCommand, SQLExecution, SQLRows, SQLValue, Store } from '../app.contract.d.ts';
-import { ensureSeeded, createGoal, getOrCreateDaySchedule, listDayModes, listGoalMilestones, listGoals, listHabits, saveKaizenReview, toggleHabitLog, updateBlockStatus } from '../src/db/repo.ts';
+import { ensureSeeded, createGoal, getOrCreateDaySchedule, listDayModes, listGoals, listHabits, saveKaizenReview, toggleHabitLog, updateBlockStatus } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import {
   AuthError,
@@ -18,7 +18,7 @@ import { accountSources } from '../src/features/account/data.ts';
 import { todaySources } from '../src/features/today/data.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TABLE_SPECS, remoteRowToSqliteParams, sqliteRowToRemote, type RemoteRow, type SyncTable } from '../src/sync/codec.ts';
+import { SYNC_TABLES, TABLE_SPECS, remoteRowToSqliteParams, sqliteRowToRemote, type RemoteRow, type SyncTable } from '../src/sync/codec.ts';
 import {
   clearLocalUserData,
   countPendingChanges,
@@ -373,8 +373,8 @@ describe('Offline-first LWW sync engine', () => {
       expect(remote.pushOrder.indexOf('day_modes')).toBeLessThan(
         remote.pushOrder.indexOf('mode_blocks'),
       );
-      expect(remote.pushOrder.indexOf('goals')).toBeLessThan(
-        remote.pushOrder.indexOf('goal_milestones'),
+      expect(remote.pushOrder.indexOf('goal_areas')).toBeLessThan(
+        remote.pushOrder.indexOf('goals'),
       );
 
       // Device 2 also created its own local day_instance for 2026-12-16 offline (different UUID!) before signing in as user-1
@@ -598,14 +598,14 @@ describe('Offline-first LWW sync engine', () => {
 
       // Device A creates an offline goal with client timestamp T1 = 1000 (not yet synced)
       await dbA.adapter.execute(
-        `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-         VALUES ('g-offline-a', 'user-1', 'Offline T1', 'study', 'minutes', 60, 0, 0, 1000, NULL, 'pending')`,
+        `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, archived, updated_at, deleted_at, sync_state)
+         VALUES ('g-offline-a', 'user-1', 'Offline T1', 'study', 'minutes', 60, 0, 1000, NULL, 'pending')`,
       );
 
       // Device B creates and syncs a goal with newer client timestamp T2 = 2000 first
       await dbB.adapter.execute(
-        `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-         VALUES ('g-online-b', 'user-1', 'Online T2', 'work', 'minutes', 120, 0, 0, 2000, NULL, 'pending')`,
+        `INSERT INTO goals (id, user_id, title, area, target_unit, weekly_target, archived, updated_at, deleted_at, sync_state)
+         VALUES ('g-online-b', 'user-1', 'Online T2', 'work', 'minutes', 120, 0, 2000, NULL, 'pending')`,
       );
       await syncWithCloud(dbB.adapter, remote, 'user-1', 2100);
       expect(await getTableCursor(dbB.adapter, 'goals')).toBeGreaterThan(0);
@@ -946,13 +946,12 @@ describe('Offline-first LWW sync engine', () => {
 
       const expectedModes = (await listDayModes(db1.adapter)).length;
       const expectedGoals = (await listGoals(db1.adapter)).length;
-      const expectedMilestones = (await listGoalMilestones(db1.adapter)).length;
       const expectedHabits = (await listHabits(db1.adapter)).length;
       const expectedBlocks = Number(
         (await db1.adapter.query('SELECT COUNT(*) FROM day_blocks')).rows[0][0],
       );
 
-      // Fresh Device 2 opens the app (auto-seeds 18 rows + materializes today) without any user edits
+      // Fresh Device 2 opens the app (auto-seeds + materializes today) without any user edits
       await ensureSeeded(db2.adapter, 2000);
       await getOrCreateDaySchedule(db2.adapter, '2026-12-16', 2100);
       expect(await getSyncMeta(db2.adapter, 'guest_pristine')).toBe('1');
@@ -966,7 +965,6 @@ describe('Offline-first LWW sync engine', () => {
 
       expect(await listDayModes(db2.adapter)).toHaveLength(expectedModes);
       expect(await listGoals(db2.adapter)).toHaveLength(expectedGoals);
-      expect(await listGoalMilestones(db2.adapter)).toHaveLength(expectedMilestones);
       expect(await listHabits(db2.adapter)).toHaveLength(expectedHabits);
       const blocksOnDb2 = Number(
         (await db2.adapter.query('SELECT COUNT(*) FROM day_blocks')).rows[0][0],
@@ -976,7 +974,6 @@ describe('Offline-first LWW sync engine', () => {
       // Remote still has exact same row counts (zero duplicates pushed)
       expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
       expect(remote.tables.get('goals')!.size).toBe(expectedGoals);
-      expect(remote.tables.get('goal_milestones')!.size).toBe(expectedMilestones);
       expect(remote.tables.get('habits')!.size).toBe(expectedHabits);
       expect(remote.tables.get('day_blocks')!.size).toBe(expectedBlocks);
     } finally {
@@ -1090,7 +1087,6 @@ describe('Offline-first LWW sync engine', () => {
       const expectedAreas = remote.tables.get('goal_areas')!.size;
       const expectedModes = remote.tables.get('day_modes')!.size;
       const expectedGoals = remote.tables.get('goals')!.size;
-      const expectedMilestones = remote.tables.get('goal_milestones')!.size;
       const expectedHabits = remote.tables.get('habits')!.size;
       const expectedBlocks = remote.tables.get('day_blocks')!.size;
 
@@ -1099,7 +1095,7 @@ describe('Offline-first LWW sync engine', () => {
       await getOrCreateDaySchedule(db2.adapter, '2026-12-16', 2100);
       const customGoal = await createGoal(
         db2.adapter,
-        { title: 'Offline Custom Goal', area: 'personal', targetUnit: 'sessions', weeklyTarget: 3, hasMilestones: false },
+        { title: 'Offline Custom Goal', area: 'personal', targetUnit: 'sessions', weeklyTarget: 3 },
         2200,
       );
 
@@ -1113,7 +1109,6 @@ describe('Offline-first LWW sync engine', () => {
       expect(remote.tables.get('day_modes')!.size).toBe(expectedModes);
       expect(remote.tables.get('goals')!.size).toBe(expectedGoals + 1);
       expect(remote.tables.get('goals')!.has(customGoal.id)).toBe(true);
-      expect(remote.tables.get('goal_milestones')!.size).toBe(expectedMilestones);
       expect(remote.tables.get('habits')!.size).toBe(expectedHabits);
       expect(remote.tables.get('day_blocks')!.size).toBe(expectedBlocks);
     } finally {
@@ -1132,7 +1127,6 @@ describe('Offline-first LWW sync engine', () => {
         goals: 25,
         block_templates: 5,
         mode_blocks: 3,
-        goal_milestones: 4,
         day_instances: 5,
         day_blocks: 12,
         habits: 6,
@@ -1171,21 +1165,42 @@ describe('Offline-first LWW sync engine', () => {
     expect(sql).toContain('revoke select on sequence public.sync_seq from authenticated');
   });
 
-  test('v2 sync codec includes goal_areas before goals and round-trips milestone due_date', () => {
-    expect(Object.keys(TABLE_SPECS)[0]).toBe('goal_areas');
-    const goalAreasCols = (TABLE_SPECS as Record<string, { sqliteColumns: readonly string[] }>).goal_areas?.sqliteColumns;
-    expect(goalAreasCols).toEqual(['id', 'user_id', 'name', 'sort_order', 'updated_at', 'deleted_at']);
-    expect(TABLE_SPECS.goals.sqliteColumns).toContain('area_id');
-    expect(TABLE_SPECS.goal_milestones.sqliteColumns).toContain('due_date');
+  test('v4 sync codec removes goal_milestones, round-trips target_date/completed_at/color', () => {
+    expect(SYNC_TABLES).not.toContain('goal_milestones' as never);
+    expect(TABLE_SPECS.goals.sqliteColumns).toContain('target_date');
+    expect(TABLE_SPECS.goals.sqliteColumns).toContain('completed_at');
+    expect(TABLE_SPECS.goals.sqliteColumns).not.toContain('has_milestones');
+    expect(TABLE_SPECS.block_templates.sqliteColumns).toContain('color');
+    expect(TABLE_SPECS.mode_blocks.sqliteColumns).toContain('color');
+    expect(TABLE_SPECS.day_blocks.sqliteColumns).toContain('color');
 
-    const remoteMs = sqliteRowToRemote(
-      'goal_milestones',
-      ['ms-1', null, 'g-1', 'Draft spec', 0, null, '2027-01-15', 1000, null],
+    const remoteGoal = sqliteRowToRemote(
+      'goals',
+      ['g-1', null, 'Workout App', 'a-1', 'Work', 'minutes', 300, '2027-01-15', 1700000000000, 0, 1000, null],
       'user-1',
     );
-    expect(remoteMs.due_date).toBe('2027-01-15');
-    const backParams = remoteRowToSqliteParams('goal_milestones', remoteMs);
-    expect(backParams[TABLE_SPECS.goal_milestones.sqliteColumns.indexOf('due_date')]).toBe('2027-01-15');
+    expect(remoteGoal.target_date).toBe('2027-01-15');
+    expect(remoteGoal.completed_at).toBe(1700000000000);
+    const backGoal = remoteRowToSqliteParams('goals', remoteGoal);
+    expect(backGoal[TABLE_SPECS.goals.sqliteColumns.indexOf('target_date')]).toBe('2027-01-15');
+    expect(backGoal[TABLE_SPECS.goals.sqliteColumns.indexOf('completed_at')]).toBe(1700000000000);
+  });
+
+  test('v4 Postgres migration drops goal_milestones, adds SMART goal columns, block color checks, and security invoker triggers', () => {
+    const sql = readFileSync(
+      join(import.meta.dir, '..', 'supabase', 'migrations', '20261227014301_v4_smart_goals_and_block_colors.sql'),
+      'utf8',
+    ).toLowerCase();
+    expect(sql).toContain('drop table if exists public.goal_milestones cascade');
+    expect(sql).toContain('drop column if exists has_milestones');
+    expect(sql).toContain('add column if not exists target_date text null');
+    expect(sql).toContain('add column if not exists completed_at bigint null');
+    expect(sql).toContain('goals_target_date_format');
+    expect(sql).toContain('block_templates_color_check');
+    expect(sql).toContain('mode_blocks_color_check');
+    expect(sql).toContain('day_blocks_color_check');
+    expect(sql).toContain('security invoker');
+    expect(sql).toContain('time block');
   });
 
   test('v2 Postgres migration configures goal_areas RLS, sync trigger, soft-delete guard, and milestone due_date', () => {
@@ -1229,7 +1244,7 @@ describe('Offline-first LWW sync engine', () => {
 
       await createGoal(
         db2.adapter,
-        { title: 'Offline Real Edit', area: 'personal', targetUnit: 'sessions', weeklyTarget: 2, hasMilestones: false },
+        { title: 'Offline Real Edit', area: 'personal', targetUnit: 'sessions', weeklyTarget: 2 },
         2200,
       );
 
@@ -1287,7 +1302,7 @@ describe('Offline-first LWW sync engine', () => {
       await ensureUserSeeded(db.adapter, 'user-a', 1000);
       await createGoal(
         db.adapter,
-        { title: 'User A Private Goal', area: 'work', targetUnit: 'sessions', weeklyTarget: 1, hasMilestones: false },
+        { title: 'User A Private Goal', area: 'work', targetUnit: 'sessions', weeklyTarget: 1 },
         1100,
         undefined,
         'user-a',
@@ -1314,8 +1329,8 @@ describe('Offline-first LWW sync engine', () => {
                 VALUES ('cli-work', 'user-1', 'Work', 0, 1000, NULL, 'pending')`,
         },
         {
-          sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, has_milestones, archived, updated_at, deleted_at, sync_state)
-                VALUES ('g-1', 'user-1', 'Launch', 'cli-work', 'Work', 'sessions', 2, 0, 0, 1000, NULL, 'synced')`,
+          sql: `INSERT INTO goals (id, user_id, title, area_id, area, target_unit, weekly_target, archived, updated_at, deleted_at, sync_state)
+                VALUES ('g-1', 'user-1', 'Launch', 'cli-work', 'Work', 'sessions', 2, 0, 1000, NULL, 'synced')`,
         },
         { sql: `INSERT INTO sync_meta (key, value) VALUES ('owner_user_id', 'user-1')` },
       ]);
@@ -1345,21 +1360,25 @@ describe('Offline-first LWW sync engine', () => {
 
     const remoteTpl = sqliteRowToRemote(
       'block_templates',
-      ['tpl-1', null, 'Wind Down', 'a-personal', 1, null, 0, 1000, null],
+      ['tpl-1', null, 'Wind Down', 'a-personal', 1, null, 'sage', 0, 1000, null],
       'user-1',
     );
     expect(remoteTpl.is_rest).toBe(true);
+    expect(remoteTpl.color).toBe('sage');
     const backTpl = remoteRowToSqliteParams('block_templates', remoteTpl);
     expect(backTpl[TABLE_SPECS.block_templates.sqliteColumns.indexOf('is_rest')]).toBe(1);
+    expect(backTpl[TABLE_SPECS.block_templates.sqliteColumns.indexOf('color')]).toBe('sage');
 
     const remoteMb = sqliteRowToRemote(
       'mode_blocks',
-      ['mb-1', null, 'm-1', 'tpl-1', 'Wind Down', 'rest', 1140, 1200, null, 0, 1000, null],
+      ['mb-1', null, 'm-1', 'tpl-1', 'Wind Down', 'rest', 'steel', 1140, 1200, null, 0, 1000, null],
       'user-1',
     );
     expect(remoteMb.template_id).toBe('tpl-1');
+    expect(remoteMb.color).toBe('steel');
     const backMb = remoteRowToSqliteParams('mode_blocks', remoteMb);
     expect(backMb[TABLE_SPECS.mode_blocks.sqliteColumns.indexOf('template_id')]).toBe('tpl-1');
+    expect(backMb[TABLE_SPECS.mode_blocks.sqliteColumns.indexOf('color')]).toBe('steel');
   });
 
   test('v3 Postgres migration configures block_templates RLS, triggers, and extended area delete guard', () => {
@@ -1419,6 +1438,7 @@ describe('Offline-first LWW sync engine', () => {
         area_id: 'srv-work',
         is_rest: false,
         goal_id: null,
+        color: 'default',
         sort_order: 0,
         updated_at: 1000,
         deleted_at: null,
@@ -1449,7 +1469,6 @@ describe('Offline-first LWW sync engine', () => {
         { sql: `UPDATE goals SET sync_state = 'synced'` },
         { sql: `UPDATE block_templates SET sync_state = 'synced'` },
         { sql: `UPDATE mode_blocks SET sync_state = 'synced'` },
-        { sql: `UPDATE goal_milestones SET sync_state = 'synced'` },
         { sql: `UPDATE habits SET sync_state = 'synced'` },
       ]);
 
