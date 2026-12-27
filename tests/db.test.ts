@@ -52,6 +52,7 @@ import {
 } from '../src/db/repo.ts';
 import { migrateDb, type DbAdapter } from '../src/db/sqlite.ts';
 import { selectModeForDate } from '../src/domain/schedule.ts';
+import { kaizenSources } from '../src/features/kaizen/data.ts';
 import { todaySources } from '../src/features/today/data.ts';
 import { PROJECT, SESSION } from '../src/supabase/auth.ts';
 
@@ -1313,6 +1314,58 @@ describe('SQLite schema, seeding & repository operations', () => {
       view = await todaySources.loadTodayView(['2026-12-16', 0, minuteTick, 'en'], store, storage);
       expect(view.blocks.find((b) => b.id === deepWork.id)?.goalId).toBe('');
       expect(view.weeklyGoalPercent).toBe(0);
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('kaizenSources returns 4/12/24-week SVG trend coordinates and averages', async () => {
+    const { adapter, raw } = createMemoryDb();
+    const map = new Map<string, string>([
+      [
+        SESSION,
+        JSON.stringify({
+          project: PROJECT,
+          access_token: 'tok-1',
+          refresh_token: 'ref-1',
+          expires_in: 3600,
+          expires_at: 9_999_999_999,
+          user: { id: 'u-1', email: 'test@example.com', is_anonymous: false },
+        }),
+      ],
+    ]);
+    const store = {
+      get: (k: string) => map.get(k) ?? null,
+      set: (k: string, v: string) => map.set(k, v),
+      forget: (k: string) => map.delete(k),
+      has: (k: string) => map.has(k),
+      exclusive: async <T,>(_n: string, w: () => Promise<T>) => w(),
+    } as unknown as Store;
+    const storage = {
+      sqlite: {
+        open: async () => ({
+          execute: adapter.execute,
+          query: adapter.query,
+          transaction: adapter.transaction,
+          close: async () => {},
+        }),
+      },
+    } as unknown as Parameters<typeof kaizenSources.loadKaizenView>[2];
+
+    try {
+      await migrateDb(adapter);
+      await ensureSeeded(adapter, 1000);
+      const wed = await getOrCreateDaySchedule(adapter, '2026-12-16', 1100);
+      await updateBlockStatus(adapter, wed.blocks[0].id, 'done', 120, null, '', 1200);
+
+      for (const win of [4, 12, 24] as const) {
+        const kv = await kaizenSources.loadKaizenView(['2026-12-16', win, 'en', 1300], store, storage);
+        expect(kv.trend.windowWeeks).toBe(win);
+        expect(kv.trend.points).toHaveLength(win);
+        expect(kv.trend.blocksPath.startsWith('M ')).toBe(true);
+        expect(kv.trend.totalHoursLabel).toBe('2h');
+        expect(kv.trend.activeWeeks).toBe(1);
+      }
     } finally {
       raw.close();
     }

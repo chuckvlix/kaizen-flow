@@ -40,6 +40,7 @@ component KaizenFlow
   state now = 0
   state dayOffset = 0
   state weekOffset = 0
+  state kaizenWindowWeeks = 4
   state schemeChoice = "system" persist
   state sheetError = ""
   state inlineError = ""
@@ -57,7 +58,7 @@ component KaizenFlow
   resource todayView = loadTodayView(selectedDate, time.utcOffset, minuteTick, time.resolvedLocale) when accountView.signedIn as shape TodayView else empty()
   resource goalsView = loadGoalsView(selectedDate, time.utcOffset, time.resolvedLocale) with shown when accountView.signedIn as shape GoalsView else empty()
   resource modesView = loadModesView(time.resolvedLocale) with shown when accountView.signedIn as shape ModesView else empty()
-  resource kaizenView = loadKaizenView(kaizenDate, time.resolvedLocale) with shown when accountView.signedIn as shape KaizenView else empty()
+  resource kaizenView = loadKaizenView(kaizenDate, kaizenWindowWeeks, time.resolvedLocale) with shown when accountView.signedIn as shape KaizenView else empty()
   resource accountView = loadAccountView(time.resolvedLocale) with shown as shape AccountView else empty()
 
   // Today mutations
@@ -152,6 +153,9 @@ component KaizenFlow
 
   action resetWeek
     weekOffset = 0
+
+  action pickKaizenWindow(weeks: number)
+    kaizenWindowWeeks = weeks
 
   action reloadToday
     refresh todayView
@@ -563,7 +567,7 @@ component KaizenFlow
                 for g in goalsView.goals.concat(goalsView.completedGoals).filter(x => x.id == e.params.id) key=g.id
                   GoalFormSheet(route=e.id, isEdit=true, goalId=g.id, areas=goalsView.areas, initialTitle=g.title, initialAreaId=g.areaId, initialUnit=g.targetUnit, initialTarget=g.weeklyTarget, initialTargetDate=g.targetDate, initialCompleted=g.completed, busy=anySheetBusy, errorText=sheetError, onSubmitCreate=submitGoalCreate, onSubmitUpdate=submitGoalEdit, onToggleComplete=submitGoalComplete, onArchive=submitGoalArchive, onCancel=back)
               else if e.name == "kaizen"
-                KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
+                KaizenScreen(route=e.id, scrollId=`content-${e.id}`, view=kaizenView, weekOffset=weekOffset, windowWeeks=kaizenWindowWeeks, loading=pending(kaizenView), failedRead=failed(kaizenView), busy=anyInlineBusy, errorText=inlineError, onPrevWeek=prevWeek, onNextWeek=nextWeek, onResetWeek=resetWeek, onPickWindow=pickKaizenWindow, onSaveReview=submitWeeklyReview, onGoGoals=goGoalsTab, onGoModes=goModesTab, onReload=reloadKaizen)
               else if e.name == "modes"
                 ModesScreen(route=e.id, scrollId=`content-${e.id}`, view=modesView, loading=pending(modesView), failedRead=failed(modesView), busy=anyInlineBusy, errorText=inlineError, onAddTemplate=submitTemplateCreate, onDeleteTemplate=submitTemplateDelete, onAddHabit=addHabit, onArchiveHabit=archiveHabit, onReload=reloadModes)
               else if e.name == "editTemplate"

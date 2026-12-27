@@ -3,7 +3,9 @@ import {
   areaLabel,
   categoryLabel,
   formatBlockStatusLabel,
+  formatGoalDeadlineBadge,
   formatGoalTargetLabel,
+  formatLifetimeEffortLabel,
   formatWeekdaysLabel,
   frictionLabel,
 } from '../src/features/shared/format.ts';
@@ -28,5 +30,18 @@ describe('localized formatting helpers', () => {
 
     expect(formatGoalTargetLabel('sessions', 4, 'en')).toBe('4 sess');
     expect(formatGoalTargetLabel('sessions', 4, 'es')).toBe('4 ses.');
+  });
+
+  test('formats SMART goal deadline badges and lifetime effort labels', () => {
+    expect(formatGoalDeadlineBadge('2026-12-30', '2026-12-26', null, 'en')).toEqual({
+      label: 'Due Dec 30, 2026 (4d left)',
+      isOverdue: false,
+      isOnTime: true,
+    });
+    expect(formatGoalDeadlineBadge('2026-12-24', '2026-12-26', null, 'es').isOverdue).toBe(true);
+    expect(formatGoalDeadlineBadge('2026-12-30', '2026-12-26', '2026-12-28', 'en').isOnTime).toBe(true);
+    expect(formatGoalDeadlineBadge('2026-12-25', '2026-12-26', '2026-12-28', 'es').isOverdue).toBe(true);
+    expect(formatLifetimeEffortLabel(150, 1, 'en')).toBe('Total: 2h 30m · 1 session');
+    expect(formatLifetimeEffortLabel(90, 3, 'es')).toBe('Total: 1h 30m · 3 sesiones');
   });
 });
