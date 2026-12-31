@@ -1,35 +1,44 @@
-<!-- exact:begin (exact new writes this block; bun exact.mjs update rewrites it) -->
-# kaizen-flow: an Exact app
+# Kaizen Flow — Agent Instructions
 
-Run `bun exact.mjs --help` first to create `.exact/checkout`; set `EXACT=<checkout>` if needed.
+Kaizen Flow v4 is a **Hexagonal Architecture monorepo** with a shared **Rust core**, a **Kotlin / Jetpack Compose** Android app, and a **Preact + Vite + TypeScript** web app backed by Supabase and a Cloudflare Worker.
 
-`app.contract` is the view, `app.ts` the data module, `app.test.contract` the tests, `app.json`
-the manifest: set `app.name` and `app.id` before building. The app uses Exact at
-`.exact/checkout` by path (`EXACT` overrides it).
+The previous Exact v3.1 implementation is archived on the git tag `exact-v3.1` (`main` at `b548d58`). Inspect prior files with:
 
-Start from the nearest pattern: `bun exact.mjs
-pattern` lists them and `pattern <name>` writes one, tested. .exact/checkout/docs/start-here-site.md (a site) or
-.exact/checkout/docs/start-here.md is the only required reading. `bun exact.mjs contract vocab <name>` answers a
-name (none: the card); `bun exact.mjs docs <heading words>` a guide's
-section. Run `bun exact.mjs verify` when the features work, and `verify ios|android` at the end for a
-phone app. When an iPhone app is ready to try, run `bun exact.mjs share` and send its link;
-repeat for each change the person should see. `bun exact.mjs help` lists the verbs, including
-app.json's `"commands"`.
-To look at your changes in the native app, keep `bun exact.mjs dev --ios` (or `--android`, `--mac`)
-running: a saved Contract or TypeScript change reloads the running app in place, in seconds, keeping
-its state where it can. Its first run takes a few minutes. Rebuild with that platform's `--run` only
-when native code changed.
-`bun exact.mjs update` refreshes files. Native verbs (`ios`, `mac`, `linux`, `android`, `windows`)
-name their platform in app.json on first use and build in a generated workspace;
-`update --without <platform>` stops shipping it.
-`bun .exact/checkout/scripts/exact.mjs setup --check` names what a native build lacks (`--platform ios --device` for a phone's: `share`, `ios --device`).
+```sh
+git show exact-v3.1:<path>
+```
 
-Generated, so don't edit: `exact.mjs` and this block.
+## Directory Layout
 
-## Feedback (required)
+- `Cargo.toml` — Cargo workspace root (edition 2024, resolver 3, `unsafe_code = "forbid"`).
+- `crates/kaizen-domain` — Pure domain layer (zero dependencies, zero I/O, zero SQL/HTTP/async).
+- `crates/kaizen-app` — Application layer, hexagonal port traits, use cases, and `SyncCoordinator` (depends only on `kaizen-domain`).
+- `crates/kaizen-adapter-sqlite` — Native SQLite v5 adapter (Phase 2).
+- `crates/kaizen-adapter-supabase` — Supabase PostgREST/GoTrue adapter (Phase 2).
+- `crates/kaizen-ffi` — Android UniFFI composition root (Phase 4).
+- `crates/kaizen-wasm` — Web WASM composition root (Phase 3; must not depend on `kaizen-adapter-sqlite`).
+- `apps/web` — Preact + Vite + TypeScript web frontend (Phase 3).
+- `apps/android` — Kotlin + Jetpack Compose + `WorkManager` Android app (Phase 4).
+- `infra/worker` — Cloudflare Worker (`index.ts` and `worker.test.ts`).
+- `shared/assets`, `shared/strings` — Shared icons, fonts, and bilingual strings (`en.json`, `es.json`).
+- `supabase/` — Kept at repository root so `supabase db push` and `supabase/.temp/` work unchanged.
+- `docs/architecture.md` — ADR-001 covering architecture and sync design.
+- `odd/tasks/v4-rust-hexagonal-monorepo.md` — Active feature logbook.
 
-When a doc was wrong or missing, a workaround was needed, something took several tries or a
-command confused you, record it: `bun exact.mjs feedback note "<what happened>"`. It attaches
-exact2's commit and the last exit code, never output or code. `bun exact.mjs feedback status` says
-whether notes are sent and whether to keep a diary; under `never`, skip all of this.
-<!-- exact:end -->
+## Hexagonal Dependency Rule
+
+- Never add dependencies (including I/O, SQL, HTTP, or async crates) to `crates/kaizen-domain`.
+- `crates/kaizen-app` may depend only on `crates/kaizen-domain`.
+- `crates/kaizen-wasm` must never depend on `crates/kaizen-adapter-sqlite`.
+- Keep all technical artifacts (code, comments, docs, commits) in English. Use Conventional Commits without `Co-Authored-By` or AI attribution.
+
+## Verification Commands
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+bun test infra/worker/worker.test.ts
+```
+
+When interacting with Cloudflare, use the `cf` CLI (no Wrangler config file exists in this project).

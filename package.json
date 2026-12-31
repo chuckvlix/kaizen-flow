@@ -3,11 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun exact.mjs web-build --out dist",
-    "start": "bun exact.mjs serve dist"
-  },
-  "dependencies": {
-    "@supabase/postgrest-js": "^2.120.1"
+    "test:worker": "bun test infra/worker/worker.test.ts",
+    "check:rust": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.0",

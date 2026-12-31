@@ -1,0 +1,14 @@
+[package]
+name = "kaizen-adapter-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kaizen-domain = { path = "../kaizen-domain" }
+kaizen-app = { path = "../kaizen-app" }
+
+[lints]
+workspace = true

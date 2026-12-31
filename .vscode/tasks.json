@@ -2,61 +2,26 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "contract: build this file",
+      "label": "rust: test workspace",
       "type": "shell",
-      "command": "bun exact.mjs contract build \"${file}\"",
-      "problemMatcher": "$exact-contract",
-      "presentation": {
-        "reveal": "silent",
-        "clear": true
-      }
-    },
-    {
-      "label": "contract: format this file",
-      "type": "shell",
-      "command": "bun exact.mjs contract fmt \"${file}\"",
-      "problemMatcher": "$exact-contract",
-      "presentation": {
-        "reveal": "silent",
-        "clear": true
-      }
-    },
-    {
-      "label": "app: web dev loop",
-      "type": "shell",
-      "command": "bun exact.mjs web",
-      "problemMatcher": "$exact-contract"
-    },
-    {
-      "label": "app: test on web",
-      "type": "shell",
-      "command": "bun exact.mjs test web",
-      "problemMatcher": [
-        "$exact-contract",
-        "$rustc"
-      ],
+      "command": "cargo test --workspace",
+      "problemMatcher": "$rustc",
       "group": {
         "kind": "test",
         "isDefault": true
       }
     },
     {
-      "label": "app: run on macOS",
+      "label": "rust: clippy workspace",
       "type": "shell",
-      "command": "bun exact.mjs mac --run",
-      "problemMatcher": [
-        "$exact-contract",
-        "$rustc"
-      ]
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "problemMatcher": "$rustc"
     },
     {
-      "label": "app: run on an iOS simulator",
+      "label": "worker: test",
       "type": "shell",
-      "command": "bun exact.mjs ios --run",
-      "problemMatcher": [
-        "$exact-contract",
-        "$rustc"
-      ]
+      "command": "bun test infra/worker/worker.test.ts",
+      "problemMatcher": []
     }
   ]
 }

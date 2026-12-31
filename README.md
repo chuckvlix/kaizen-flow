@@ -1,64 +1,48 @@
 # Kaizen Flow
 
-An **offline-first** personal execution manager for Web and Mobile built with the **Exact** framework (`app.contract`, `app.forma`, TypeScript) and local SQLite storage.
+An **offline-first** personal execution manager for Web and Android, transitioning to a **Hexagonal Architecture monorepo** with a shared **Rust core**, a **Kotlin / Jetpack Compose** Android client, and a **Preact + Vite + TypeScript** web client.
 
-## Features
+> **Previous version archive:** The Exact v3.1 implementation is preserved on the `exact-v3.1` git tag (`main` branch).
 
-- **Day Modes & Flexible Daily Instances:** Reusable day templates (*Workday*, *Weekend*, custom modes) preload scheduled blocks and a soft shutdown boundary while keeping each calendar day editable independently.
-- **Hybrid Weekly Goals:** Track weekly targets in minutes or sessions without broken-streak penalties, with optional ordered milestones whose next incomplete step surfaces directly inside linked blocks.
-- **Blocks + Daily Habits:** Scheduled time blocks for deep work, study, exercise, and rest paired with an unscheduled daily habit checklist.
-- **Guided Soft Shutdown & Kaizen Review:** End-of-day prompts to move or release open blocks, explicit overtime confirmation for real deadlines, optional friction tags, and weekly reflection notes.
-- **Bilingual UI & Theme Controls:** Instant switching between **English / Español** (`strings/en.json`, `strings/es.json`) and **Light / Dark / System** color schemes (`app.forma` Operational Minimalism palette with bundled offline fonts).
+## Monorepo Layout
 
-## Architecture
+- `crates/kaizen-domain` — Pure domain rules (zero dependencies, zero I/O).
+- `crates/kaizen-app` — Hexagonal ports, use cases, and automatic `SyncCoordinator`.
+- `crates/kaizen-adapter-sqlite` — Native SQLite v5 persistence adapter (Phase 2).
+- `crates/kaizen-adapter-supabase` — Supabase PostgREST / GoTrue adapter (Phase 2).
+- `crates/kaizen-ffi` — Android UniFFI composition root (Phase 4).
+- `crates/kaizen-wasm` — Web WASM composition root (Phase 3; excludes native SQLite adapter).
+- `apps/web` — Preact + Vite + TypeScript web frontend (Phase 3).
+- `apps/android` — Kotlin + Jetpack Compose + `WorkManager` Android client (Phase 4).
+- `infra/worker` — Cloudflare Worker serving `/health`, static assets, and the Supabase keepalive cron.
+- `shared/` — Shared icons, bundled fonts (`shared/assets`), and bilingual strings (`shared/strings`).
+- `supabase/` — Supabase SQL migrations kept at repository root for CLI compatibility.
+- `docs/architecture.md` — Architecture Decision Record (ADR-001).
 
-- **SQLite-First Offline Core (`src/db/`, `app:/data/kaizen.db`):** Every read and write targets local SQLite first so scheduling, habit tracking, and guided shutdown work instantaneously without network access.
-- **Pure Domain Logic (`src/domain/`):** Day Mode selection, lazy daily instantiation, cross-day block moves, weekly goal/habit rollups, shutdown guards, and Kaizen friction aggregation.
-- **Modular Sync Layer (`src/sync/`):** Pluggable sync engine and client interfaces (`RemoteSyncClient`, `SessionTransport`) for connecting Supabase Postgres/Auth/RLS via `.env.local` (see `.env.example`).
-
-## Authorized Access (Supabase Auth)
-
-This app gates all screens behind mandatory login with **no public sign-up UI**. To prevent unauthorized account creation directly against the Supabase Auth API:
-
-1. In the Supabase Dashboard go to **Authentication → Sign In / Providers → Email** and ensure Email/Password sign-in is enabled.
-2. Disable **Allow new users to sign up** under **Authentication → Sign In / Providers**.
-3. Create or invite authorized users from **Authentication → Users**.
-
-Once signed in, users can continue working offline using their cached session in local SQLite.
-
-## Local Development & Verification
+## Verification
 
 ```sh
-# Install dependencies
-bun install
+# Rust workspace tests, lints, and formatting
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
 
-# Run unit tests (domain, SQLite repo, sync engine, worker)
-bun test
-
-# Validate design tokens & WCAG contrast
-bun exact.mjs forma check .
-
-# Compile Contract + TypeScript seam check
-bun exact.mjs contract build app.contract --json
-
-# Run full Web UI, light/dark, accessibility & Dynamic Type verification
-bun exact.mjs verify web
-
-# Start local Web dev server
-bun exact.mjs web
-
-# Live-reload on connected Android device/emulator
-bun exact.mjs dev --android
+# Cloudflare Worker unit tests
+bun test infra/worker/worker.test.ts
 ```
 
-> **Platform note:** Web and Android toolchains are supported on macOS/Linux setups with the Android SDK; building iOS or macOS targets locally requires a full Xcode installation.
-
-## Building & Self-Hosting
-
-Run the production web build to generate a portable static bundle in `dist/`:
+Or via `package.json` scripts:
 
 ```sh
-bun run build
+bun run check:rust
+bun run test:worker
 ```
 
-You can serve `dist/` locally (`bun exact.mjs serve dist`) or deploy it to any static host, CDN, reverse proxy, or container platform that serves SPA fallback routing (`shell.html`).
+## Status
+
+- **Phase 0 (current):** Archive tag `exact-v3.1`, branch `feat/rust-monorepo`, directory reorganization, and 6-crate Hexagonal Cargo workspace scaffold.
+- **Phase 1 (next):** Port `kaizen-domain` and `kaizen-app` (ports, use cases, automatic `SyncCoordinator`).
+- **Phase 2:** Implement `kaizen-adapter-sqlite` and `kaizen-adapter-supabase`.
+- **Phase 3:** Build `kaizen-wasm` and `apps/web` (Preact + Vite + TypeScript).
+- **Phase 4:** Build `kaizen-ffi` (UniFFI) and `apps/android` (Kotlin + Jetpack Compose + `WorkManager`).
+- **Phase 5:** End-to-end Web ↔ Android sync verification and merge to `main`.
