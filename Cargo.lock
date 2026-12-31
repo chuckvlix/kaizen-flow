@@ -524,6 +524,7 @@ dependencies = [
  "kaizen-adapter-supabase",
  "kaizen-app",
  "kaizen-domain",
+ "kaizen-wasm",
  "serde_json",
  "uniffi",
  "uuid",
