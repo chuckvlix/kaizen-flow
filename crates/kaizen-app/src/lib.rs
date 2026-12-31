@@ -3,17 +3,16 @@
 //! Depends strictly on `kaizen-domain`. Infrastructure crates implement the
 //! traits declared under [`ports`].
 
-/// Hexagonal port traits (`StoragePort`, `RemoteSyncPort`, `AuthPort`,
-/// `ClockPort`, `SyncEventSink`) to be implemented in Phase 1.
-pub mod ports {}
+pub mod error;
+pub mod memory;
+pub mod ports;
+pub mod sync;
 
-/// Automatic `SyncCoordinator` (outbox, debounce, and single-flight cycle)
-/// to be implemented in Phase 1.
-pub mod sync {}
-
-/// Application use cases orchestrating domain rules and ports, to be
-/// implemented in Phase 1.
+/// Application use cases orchestrating domain rules and ports, implemented in `T1.3`.
 pub mod use_cases {}
+
+pub use error::AppError;
+pub use ports::*;
 
 /// Re-exports the canonical schema version from `kaizen-domain`.
 pub const fn core_schema_version() -> u32 {
