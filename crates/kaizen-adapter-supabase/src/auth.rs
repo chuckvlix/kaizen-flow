@@ -119,6 +119,14 @@ fn parse_session_reply(
     }
 }
 
+struct RefreshGuard(Arc<Mutex<bool>>);
+
+impl Drop for RefreshGuard {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    }
+}
+
 /// GoTrue authentication adapter keeping single-flight refresh state safely off `.await`.
 #[derive(Clone)]
 pub struct SupabaseAuthAdapter<T, S> {
@@ -218,6 +226,7 @@ where
             };
         }
 
+        let _guard = RefreshGuard(Arc::clone(&self.refresh_in_flight));
         let outcome = self
             .post_auth(
                 "token?grant_type=refresh_token",
@@ -225,14 +234,6 @@ where
                 &self.config.api_key,
             )
             .await;
-
-        {
-            let mut flag = self
-                .refresh_in_flight
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            *flag = false;
-        }
 
         match outcome {
             Ok((status, body)) if (200..300).contains(&status) => {

@@ -45,6 +45,7 @@ class KaizenRepository(
     private val appContext = context.applicationContext
     private val core = runtime.core
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val timerLock = Any()
     private var timerJob: Job? = null
 
     @Volatile
@@ -53,29 +54,38 @@ class KaizenRepository(
     val syncState: StateFlow<SyncLiveState> = runtime.syncState
     val syncRevision: StateFlow<Int> = runtime.syncRevision
 
+    private fun replaceTimerJob(newJob: Job?) {
+        synchronized(timerLock) {
+            timerJob?.cancel()
+            timerJob = newJob
+        }
+    }
+
     private fun handleDirective(directive: SyncDirectiveFfi) {
         if (!signedIn) return
         when (directive.kind) {
             SyncDirectiveKind.NONE -> Unit
             SyncDirectiveKind.RUN_NOW -> {
-                timerJob?.cancel()
-                timerJob = syncScope.launch {
-                    runDueSync()
-                }
+                replaceTimerJob(
+                    syncScope.launch {
+                        runDueSync()
+                    },
+                )
                 SyncScheduler.enqueueOutboxSync(appContext, delayMs = 0L)
             }
             SyncDirectiveKind.SCHEDULE_TIMER -> {
                 val delayMs = (directive.delayMs ?: 1_500L).coerceAtLeast(0L)
-                timerJob?.cancel()
-                timerJob = syncScope.launch {
-                    delay(delayMs)
-                    val next = core.onTimerFired()
-                    if (next.kind == SyncDirectiveKind.RUN_NOW) {
-                        runDueSync()
-                    } else if (next.kind == SyncDirectiveKind.SCHEDULE_TIMER) {
-                        handleDirective(next)
-                    }
-                }
+                replaceTimerJob(
+                    syncScope.launch {
+                        delay(delayMs)
+                        val next = core.onTimerFired()
+                        if (next.kind == SyncDirectiveKind.RUN_NOW) {
+                            runDueSync()
+                        } else if (next.kind == SyncDirectiveKind.SCHEDULE_TIMER) {
+                            handleDirective(next)
+                        }
+                    },
+                )
                 SyncScheduler.enqueueOutboxSync(appContext, delayMs = maxOf(delayMs, 5_000L))
             }
         }
@@ -129,7 +139,7 @@ class KaizenRepository(
     }
 
     suspend fun signOut() = io {
-        timerJob?.cancel()
+        replaceTimerJob(null)
         signedIn = false
         SyncScheduler.cancelAllSync(appContext)
         core.signOut()

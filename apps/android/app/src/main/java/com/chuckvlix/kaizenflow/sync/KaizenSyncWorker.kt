@@ -9,6 +9,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
+ * Pure retry policy helper shared between [KaizenSyncWorker] and JVM unit tests.
+ */
+object WorkerSyncPolicy {
+    fun shouldRetryWorker(hadError: Boolean): Boolean = hadError
+
+    fun clampScheduleDelayMs(rawDelayMs: Long?): Long =
+        (rawDelayMs ?: 2_000L).coerceAtLeast(1_000L)
+}
+
+/**
  * Background worker invoked by WorkManager when connectivity is available or the outbox is dirty.
  */
 class KaizenSyncWorker(
@@ -30,11 +40,10 @@ class KaizenSyncWorker(
                 runtime.notifyDataSynced()
             }
 
-            val pending = cycle.report?.pendingRemaining ?: status.pendingCount
             when {
-                cycle.error != null && pending > 0u -> Result.retry()
+                WorkerSyncPolicy.shouldRetryWorker(cycle.error != null) -> Result.retry()
                 cycle.nextDirective.kind == SyncDirectiveKind.SCHEDULE_TIMER -> {
-                    val delay = (cycle.nextDirective.delayMs ?: 2_000L).coerceAtLeast(1_000L)
+                    val delay = WorkerSyncPolicy.clampScheduleDelayMs(cycle.nextDirective.delayMs)
                     SyncScheduler.enqueueOutboxSync(applicationContext, delay)
                     Result.success()
                 }

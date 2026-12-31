@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -96,7 +96,7 @@ fun KaizenApp(
                     val items = listOf(
                         Triple(AppTab.TODAY, "nav.today", Icons.Rounded.CalendarToday),
                         Triple(AppTab.GOALS, "nav.goals", Icons.Rounded.Flag),
-                        Triple(AppTab.KAIZEN, "nav.kaizen", Icons.Rounded.TrendingUp),
+                        Triple(AppTab.KAIZEN, "nav.kaizen", Icons.AutoMirrored.Rounded.TrendingUp),
                         Triple(AppTab.MODES, "nav.modes", Icons.Rounded.Tune),
                         Triple(AppTab.SETTINGS, "nav.settings", Icons.Rounded.Settings),
                     )

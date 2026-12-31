@@ -10,6 +10,7 @@ import com.chuckvlix.kaizenflow.core.SyncDirectiveKind
 import com.chuckvlix.kaizenflow.core.SyncEventFfi
 import com.chuckvlix.kaizenflow.core.SyncEventKind
 import com.chuckvlix.kaizenflow.core.SyncStatusFfi
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -136,10 +137,10 @@ class KaizenRuntime private constructor(
                 val appContext = context.applicationContext
                 val dbFile = appContext.getDatabasePath(DB_NAME)
                 dbFile.parentFile?.mkdirs()
-                var holder: KaizenRuntime? = null
+                val holder = AtomicReference<KaizenRuntime?>(null)
                 val listener = object : AndroidSyncEventListener {
                     override fun onSyncEvent(event: SyncEventFfi) {
-                        holder?.handleEvent(event)
+                        holder.get()?.handleEvent(event)
                     }
                 }
                 val core = KaizenCore(
@@ -150,7 +151,7 @@ class KaizenRuntime private constructor(
                     listener = listener,
                 )
                 return KaizenRuntime(appContext, core).also {
-                    holder = it
+                    holder.set(it)
                     instance = it
                 }
             }

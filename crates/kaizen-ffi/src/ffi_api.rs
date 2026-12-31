@@ -98,7 +98,11 @@ impl KaizenCore {
         session_store: Arc<dyn AndroidSessionStore>,
         listener: Arc<dyn AndroidSyncEventListener>,
     ) -> Result<Self, FfiError> {
-        let config = SupabaseConfig::new(&supabase_url, &supabase_key)?;
+        let config = SupabaseConfig::new(&supabase_url, &supabase_key).map_err(|e| {
+            FfiError::Validation {
+                detail: e.to_string(),
+            }
+        })?;
         let storage = SqliteStorage::open(&db_path)?;
         let http = UreqHttpTransport::new();
         let store = ForeignSessionStore(session_store);

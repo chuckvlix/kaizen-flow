@@ -158,6 +158,7 @@ export class KaizenClient {
       const delay = Math.max(0, directive.delayMs ?? 1500);
       this.timerId = window.setTimeout(() => {
         this.timerId = null;
+        if (this.disposed || !this.signedIn) return;
         const next = this.raw.on_timer_fired() as SyncDirectiveDto;
         if (next.kind === 'run_now') {
           void this.runDueSync();

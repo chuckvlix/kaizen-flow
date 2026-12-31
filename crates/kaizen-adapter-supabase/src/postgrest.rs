@@ -50,7 +50,7 @@ fn map_postgrest_error(table: SyncTable, status: u16, body: &str) -> AppError {
             detail: full_detail,
         };
     }
-    if status >= 500 {
+    if status == 429 || status >= 500 {
         return AppError::Network(format!(
             "PostgREST HTTP {status} on {}: {full_detail}",
             table.as_str()

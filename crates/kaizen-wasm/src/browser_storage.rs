@@ -733,73 +733,82 @@ impl StoragePort for IndexedDbStorage {
         let rec_store = tx.object_store(STORE_RECORDS).map_err(js_err)?;
         let meta_store = tx.object_store(STORE_META).map_err(js_err)?;
 
-        for op in ops {
-            match op {
-                StorageOp::UpsertRecord(rec) => {
-                    let pk = record_pk(rec.table(), rec.id());
-                    let encoded = serde_json::to_string(&StoredRecordDto::from_domain(&rec))
-                        .map_err(|e| AppError::Storage(format!("record encode failed: {e}")))?;
-                    rec_store
-                        .put_with_key(&JsValue::from_str(&encoded), &JsValue::from_str(&pk))
-                        .map_err(js_err)?;
-                    draft_tables
-                        .entry(rec.table())
-                        .or_default()
-                        .insert(rec.id().to_owned(), rec);
-                }
-                StorageOp::HardDeleteRecord { table, id } => {
-                    let pk = record_pk(table, &id);
-                    rec_store.delete(&JsValue::from_str(&pk)).map_err(js_err)?;
-                    if let Some(m) = draft_tables.get_mut(&table) {
-                        m.remove(&id);
-                    }
-                }
-                StorageOp::MarkSyncedIfUnchanged {
-                    table,
-                    id,
-                    expected_updated_at,
-                } => {
-                    if let Some(m) = draft_tables.get_mut(&table)
-                        && let Some(rec) = m.get_mut(&id)
-                        && rec.updated_at() == expected_updated_at
-                    {
-                        rec.set_synced();
-                        let pk = record_pk(table, &id);
-                        let encoded = serde_json::to_string(&StoredRecordDto::from_domain(rec))
+        let stage_result: Result<(), AppError> = (|| {
+            for op in ops {
+                match op {
+                    StorageOp::UpsertRecord(rec) => {
+                        let pk = record_pk(rec.table(), rec.id());
+                        let encoded = serde_json::to_string(&StoredRecordDto::from_domain(&rec))
                             .map_err(|e| AppError::Storage(format!("record encode failed: {e}")))?;
                         rec_store
                             .put_with_key(&JsValue::from_str(&encoded), &JsValue::from_str(&pk))
                             .map_err(js_err)?;
+                        draft_tables
+                            .entry(rec.table())
+                            .or_default()
+                            .insert(rec.id().to_owned(), rec);
+                    }
+                    StorageOp::HardDeleteRecord { table, id } => {
+                        let pk = record_pk(table, &id);
+                        rec_store.delete(&JsValue::from_str(&pk)).map_err(js_err)?;
+                        if let Some(m) = draft_tables.get_mut(&table) {
+                            m.remove(&id);
+                        }
+                    }
+                    StorageOp::MarkSyncedIfUnchanged {
+                        table,
+                        id,
+                        expected_updated_at,
+                    } => {
+                        if let Some(m) = draft_tables.get_mut(&table)
+                            && let Some(rec) = m.get_mut(&id)
+                            && rec.updated_at() == expected_updated_at
+                        {
+                            rec.set_synced();
+                            let pk = record_pk(table, &id);
+                            let encoded = serde_json::to_string(&StoredRecordDto::from_domain(rec))
+                                .map_err(|e| {
+                                    AppError::Storage(format!("record encode failed: {e}"))
+                                })?;
+                            rec_store
+                                .put_with_key(&JsValue::from_str(&encoded), &JsValue::from_str(&pk))
+                                .map_err(js_err)?;
+                        }
+                    }
+                    StorageOp::SetSyncMeta { key, value } => {
+                        meta_store
+                            .put_with_key(&JsValue::from_str(&value), &JsValue::from_str(&key))
+                            .map_err(js_err)?;
+                        draft_meta.insert(key, value);
+                    }
+                    StorageOp::SetSyncMetaMaxInt { key, value } => {
+                        let prev = draft_meta
+                            .get(&key)
+                            .and_then(|v| v.parse::<i64>().ok())
+                            .unwrap_or(0);
+                        let next = prev.max(value).to_string();
+                        meta_store
+                            .put_with_key(&JsValue::from_str(&next), &JsValue::from_str(&key))
+                            .map_err(js_err)?;
+                        draft_meta.insert(key, next);
+                    }
+                    StorageOp::DeleteSyncMeta { key } => {
+                        meta_store
+                            .delete(&JsValue::from_str(&key))
+                            .map_err(js_err)?;
+                        draft_meta.remove(&key);
+                    }
+                    StorageOp::ClearAllTables => {
+                        rec_store.clear().map_err(js_err)?;
+                        draft_tables.clear();
                     }
                 }
-                StorageOp::SetSyncMeta { key, value } => {
-                    meta_store
-                        .put_with_key(&JsValue::from_str(&value), &JsValue::from_str(&key))
-                        .map_err(js_err)?;
-                    draft_meta.insert(key, value);
-                }
-                StorageOp::SetSyncMetaMaxInt { key, value } => {
-                    let prev = draft_meta
-                        .get(&key)
-                        .and_then(|v| v.parse::<i64>().ok())
-                        .unwrap_or(0);
-                    let next = prev.max(value).to_string();
-                    meta_store
-                        .put_with_key(&JsValue::from_str(&next), &JsValue::from_str(&key))
-                        .map_err(js_err)?;
-                    draft_meta.insert(key, next);
-                }
-                StorageOp::DeleteSyncMeta { key } => {
-                    meta_store
-                        .delete(&JsValue::from_str(&key))
-                        .map_err(js_err)?;
-                    draft_meta.remove(&key);
-                }
-                StorageOp::ClearAllTables => {
-                    rec_store.clear().map_err(js_err)?;
-                    draft_tables.clear();
-                }
             }
+            Ok(())
+        })();
+        if let Err(err) = stage_result {
+            let _ = tx.abort();
+            return Err(err);
         }
 
         // Wait for atomic transaction completion before updating in-memory cache.
