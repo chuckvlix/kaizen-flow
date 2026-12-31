@@ -36,9 +36,15 @@ git show exact-v3.1:<path>
 
 ```sh
 cargo test --workspace
+cargo test -p kaizen-adapter-supabase --features native-http
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p kaizen-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo fmt --all -- --check
-bun test infra/worker/worker.test.ts
+bun run --cwd apps/web typecheck
+bun run build:web
+bun test apps/web/src/ infra/worker/worker.test.ts
+bash scripts/build-android-ffi.sh
+cd apps/android && ./gradlew testDebugUnitTest assembleDebug
 ```
 
 When interacting with Cloudflare, use the `cf` CLI (no Wrangler config file exists in this project).
