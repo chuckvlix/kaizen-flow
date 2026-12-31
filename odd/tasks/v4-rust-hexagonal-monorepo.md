@@ -31,7 +31,7 @@ Test runners: `cargo test --workspace` · `cargo clippy --workspace --all-target
 
 ## Tasks
 
-- [ ] **T0** — `S1, S5, S6`: Phase 0 — tag `exact-v3.1`, branch `feat/rust-monorepo`, reorganize `infra/worker` and `shared/`, remove Exact scaffolding, scaffold 6-crate Hexagonal Cargo workspace, update docs/`AGENTS.md` · Route: inline · Risk: item 5 (deploy/env config & workspace scaffold)
+- [x] **T0** — `S1, S5, S6`: Phase 0 — tag `exact-v3.1`, branch `feat/rust-monorepo`, reorganize `infra/worker` and `shared/`, remove Exact scaffolding, scaffold 6-crate Hexagonal Cargo workspace, update docs/`AGENTS.md` · Route: inline · Risk: item 5 (deploy/env config & workspace scaffold) · Commit: `526c180`
 - [ ] **T1** — `S1, S2`: Phase 1 — port `kaizen-domain` and `kaizen-app` (ports, use cases, automatic `SyncCoordinator`) with in-memory unit tests · Route: pending authorization
 - [ ] **T2** — `S2`: Phase 2 — implement `kaizen-adapter-sqlite` (v5 schema) and `kaizen-adapter-supabase` (PostgREST/GoTrue) + audit prior sync flow · Route: pending authorization
 - [ ] **T3** — `S4`: Phase 3 — implement `kaizen-wasm` + browser persistence and `apps/web` (Preact + Vite + TS) integrated with Cloudflare Worker · Route: pending authorization
@@ -49,3 +49,11 @@ Test runners: `cargo test --workspace` · `cargo clippy --workspace --all-target
 - **L3 (2026-12-31, verbatim):** "Vamos con Preact"
 - **L4 (2026-12-31, verbatim):** "Estupendo. Arranquemos con la Fase 0"
 - **L5 (Design decision):** Kept `supabase/` at repository root rather than moving it under `infra/supabase/` so `supabase db push` and `supabase db advisors` continue working from the root and untracked `supabase/.temp/` link state stays intact.
+- **L6 (Phase 0 verification & independent audit on `526c180`):**
+  - `cargo test --workspace`: 6 passed, 0 failed (0 warnings after adding `const` schema match assertion in `crates/kaizen-ffi/src/lib.rs` to satisfy Rust 1.100 `cargo::unused_dependencies`).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0, 0 warnings.
+  - `cargo fmt --all -- --check`: exit 0.
+  - `bun test infra/worker/worker.test.ts`: 3 pass, 0 fail (19 `expect()` calls).
+  - `cargo metadata --no-deps --format-version 1`: 6 crates confirmed; `kaizen-domain` has `[]`, `kaizen-app` has `["kaizen-domain"]`, `kaizen-wasm` excludes `kaizen-adapter-sqlite`.
+  - Git & preserved files: annotated tag `exact-v3.1` == `main` (`b548d58e6fed9d7bafd309f2d58d3a40976ec119`), `CLAUDE.md` symlink intact, `supabase/migrations/` (7 files), `supabase/.temp/`, `.env.local`, and `DEPLOYMENT.local.md` preserved.
+  - Independent read-only verifier (`87cf1ea4-bd6e-4d9f-b3ce-521d035308bb`, `exact-v3.1..526c180`): `S1: PASS`, `S5: PASS`, `S6: PASS`, 0 blockers (`S2`/`S3`/`S4` deferred to Phases 1–4). Non-blocking notes: `bun.lock` still references `@supabase/postgrest-js@2.120.1` (to refresh in Phase 3 / next `bun install`), and gitignored Exact artifacts (`.exact/`, `app.contract.d.ts`, `dist/`, `dist.gen/`, `dist.gen.reaped`, `dist.lock`) remain untouched on disk.
