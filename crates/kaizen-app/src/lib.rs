@@ -7,9 +7,7 @@ pub mod error;
 pub mod memory;
 pub mod ports;
 pub mod sync;
-
-/// Application use cases orchestrating domain rules and ports, implemented in `T1.3`.
-pub mod use_cases {}
+pub mod use_cases;
 
 pub use error::AppError;
 pub use ports::*;
