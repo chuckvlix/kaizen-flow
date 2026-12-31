@@ -1,8 +1,17 @@
 //! Supabase remote adapter implementing `kaizen-app` sync and auth ports.
-//!
-//! Phase 2 will integrate PostgREST (RLS-scoped `sync_seq` pull/upsert) and
-//! GoTrue authentication while keeping transport injectable for native and
-//! WebAssembly runtimes.
+
+pub mod auth;
+pub mod codec;
+pub mod config;
+pub mod postgrest;
+pub mod transport;
+
+pub use auth::SupabaseAuthAdapter;
+pub use config::SupabaseConfig;
+pub use postgrest::SupabaseSyncAdapter;
+pub use transport::{
+    HttpMethod, HttpRequest, HttpResponse, HttpTransport, InMemorySessionStore, SessionStore,
+};
 
 /// Returns the schema version expected from the core application layer.
 pub const fn expected_schema_version() -> u32 {

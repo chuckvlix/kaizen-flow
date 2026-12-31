@@ -6,9 +6,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+native-http = ["dep:ureq"]
+
 [dependencies]
 kaizen-domain = { path = "../kaizen-domain" }
 kaizen-app = { path = "../kaizen-app" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", optional = true }
 
 [lints]
 workspace = true

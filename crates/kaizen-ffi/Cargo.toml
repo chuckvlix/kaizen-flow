@@ -12,5 +12,8 @@ kaizen-app = { path = "../kaizen-app" }
 kaizen-adapter-sqlite = { path = "../kaizen-adapter-sqlite" }
 kaizen-adapter-supabase = { path = "../kaizen-adapter-supabase" }
 
+[dev-dependencies]
+serde_json = "1"
+
 [lints]
 workspace = true
