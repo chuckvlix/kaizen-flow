@@ -197,7 +197,7 @@ export function GoalsScreen({
                         )}
                       </div>
                     </div>
-                    <div class="row">
+                    <div class="row-wrap">
                       <button
                         type="button"
                         class="btn btn-ghost btn-sm"
@@ -284,7 +284,7 @@ export function GoalsScreen({
                     : t(locale, 'areas.goalCountMany', { count: a.goalCount })}
                 </span>
               </div>
-              <div class="row">
+              <div class="row-wrap">
                 <button
                   type="button"
                   class="btn btn-secondary btn-sm"
@@ -325,7 +325,7 @@ export function GoalsScreen({
           <input
             id="new-area-input"
             class="field-input"
-            style={{ flex: 1, minWidth: '180px' }}
+            style={{ flex: 1, minWidth: 'min(100%, 180px)' }}
             placeholder={t(locale, 'areas.newPlaceholder')}
             value={newAreaName}
             onInput={(e) => setNewAreaName((e.currentTarget as HTMLInputElement).value)}

@@ -195,7 +195,7 @@ export function ModesScreen({
                       : t(locale, 'templates.usedMany', { count: tpl.usedSlotCount })}
                   </div>
                 </div>
-                <div class="row">
+                <div class="row-wrap">
                   <button
                     type="button"
                     class="btn btn-secondary btn-sm"
@@ -336,7 +336,7 @@ export function ModesScreen({
                     : t(locale, 'modes.habitTargetMany', { count: h.weeklyTargetDays })}
                 </div>
               </div>
-              <div class="row">
+              <div class="row-wrap">
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm"
@@ -384,7 +384,7 @@ export function ModesScreen({
           <input
             aria-label={t(locale, 'modes.newHabitAria')}
             class="field-input"
-            style={{ flex: 1, minWidth: '180px' }}
+            style={{ flex: 1, minWidth: 'min(100%, 180px)' }}
             placeholder={t(locale, 'modes.newHabitPlaceholder')}
             value={newHabitTitle}
             onInput={(e) => setNewHabitTitle((e.currentTarget as HTMLInputElement).value)}
@@ -392,7 +392,7 @@ export function ModesScreen({
           <select
             aria-label={t(locale, 'modes.habitTargetAria')}
             class="field-select"
-            style={{ width: '130px' }}
+            style={{ flex: '0 1 130px', minWidth: '110px' }}
             value={newHabitDays}
             onChange={(e) => setNewHabitDays((e.currentTarget as HTMLSelectElement).value)}
           >
@@ -580,7 +580,7 @@ export function ModesScreen({
                             {formatMinute(mb.startMinute)}–{formatMinute(mb.endMinute)}
                           </span>
                         </span>
-                        <div class="row">
+                        <div class="row-wrap">
                           <button
                             type="button"
                             class="btn btn-ghost btn-sm"
