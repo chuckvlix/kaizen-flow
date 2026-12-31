@@ -1,0 +1,112 @@
+/* Operational Minimalism design tokens (ported from exact-v3.1:app.forma). */
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/assets/fonts/PlusJakartaSans.ttf') format('truetype');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/assets/fonts/Inter.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/assets/fonts/JetBrainsMono.ttf') format('truetype');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --surface-canvas: light-dark(#f2f3f5, #0b0c0e);
+  --surface-card: light-dark(#ffffff, #15171a);
+  --surface-subtle: light-dark(#e9ebee, #1e2126);
+  --surface-obsidian: light-dark(#111214, #f2f3f5);
+  --surface-rest: light-dark(#f6f7f9, #111317);
+
+  --border-subtle: light-dark(#e2e5e9, #262a31);
+  --border-dashed: light-dark(#c6cbd3, #353a44);
+  --border-strong: light-dark(#111214, #e7e9ea);
+
+  --text-primary: light-dark(#111214, #f2f3f5);
+  --text-secondary: light-dark(#5e626a, #9ba1ad);
+  --text-muted: light-dark(#6c727e, #8a919e);
+  --text-on-obsidian: light-dark(#ffffff, #111214);
+
+  --action-primary: light-dark(#111214, #f2f3f5);
+  --action-primary-hover: light-dark(#26282d, #e2e5e9);
+  --ink-on-action: light-dark(#ffffff, #111214);
+
+  /* Muted gray-biased block swatches */
+  --block-default-bg: light-dark(#ffffff, #15171a);
+  --block-default-fg: light-dark(#111214, #f2f3f5);
+  --block-default-meta: light-dark(#5e626a, #9ba1ad);
+  --block-default-border: light-dark(#e2e5e9, #262a31);
+
+  --block-obsidian-bg: light-dark(#18191c, #e6e8ec);
+  --block-obsidian-fg: light-dark(#ffffff, #111214);
+  --block-obsidian-meta: light-dark(#d4d7de, #3c4049);
+  --block-obsidian-border: light-dark(#18191c, #e6e8ec);
+
+  --block-slate-bg: light-dark(#3b414c, #272c35);
+  --block-slate-fg: light-dark(#ffffff, #f2f4f7);
+  --block-slate-meta: light-dark(#d6dbe3, #b9c1ce);
+  --block-slate-border: light-dark(#2f3540, #3e4654);
+
+  --block-stone-bg: light-dark(#eceae4, #252420);
+  --block-stone-fg: light-dark(#1d1c19, #f3f1ec);
+  --block-stone-meta: light-dark(#56534b, #b6b1a5);
+  --block-stone-border: light-dark(#d3cfc5, #3f3d36);
+
+  --block-steel-bg: light-dark(#e4e9ef, #1e242c);
+  --block-steel-fg: light-dark(#17202b, #edf2f7);
+  --block-steel-meta: light-dark(#445263, #a6b4c6);
+  --block-steel-border: light-dark(#c6d0dc, #364150);
+
+  --block-sage-bg: light-dark(#e5ece7, #1d2621);
+  --block-sage-fg: light-dark(#16231b, #eef4f0);
+  --block-sage-meta: light-dark(#425649, #a5bab0);
+  --block-sage-border: light-dark(#c4d3c9, #34443b);
+
+  --block-sand-bg: light-dark(#efeae2, #29241e);
+  --block-sand-fg: light-dark(#241e16, #f5f0e8);
+  --block-sand-meta: light-dark(#5b5144, #beb3a3);
+  --block-sand-border: light-dark(#d8cfc1, #453d33);
+
+  /* Chart tokens */
+  --chart-blocks: light-dark(#111214, #f2f3f5);
+  --chart-habits: light-dark(#5e626a, #9ba1ad);
+  --chart-hours: light-dark(#dcdfe5, #2a2f38);
+  --chart-grid: light-dark(#e6e8ec, #23272f);
+
+  /* Restricted Hanko telemetry signals */
+  --signal-red: light-dark(#b8281c, #ee5345);
+  --signal-red-soft: light-dark(#fbeceb, #2c1716);
+
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+}
+
+/* Reflect explicit user override from <meta name="color-scheme"> back into CSS. */
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}

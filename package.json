@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:wasm": "cargo build -p kaizen-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir crates/kaizen-wasm/pkg target/wasm32-unknown-unknown/release/kaizen_wasm.wasm",
+    "build:web": "bun run build:wasm && bun run --cwd apps/web build",
+    "dev:web": "bun run --cwd apps/web dev",
+    "test:web": "bun test apps/web/src/",
     "test:worker": "bun test infra/worker/worker.test.ts",
     "check:rust": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check"
   },
