@@ -6,10 +6,40 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 kaizen-domain = { path = "../kaizen-domain" }
 kaizen-app = { path = "../kaizen-app" }
 kaizen-adapter-supabase = { path = "../kaizen-adapter-supabase" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Request",
+    "RequestInit",
+    "Response",
+    "Headers",
+    "Storage",
+    "Crypto",
+    "IdbFactory",
+    "IdbOpenDbRequest",
+    "IdbDatabase",
+    "IdbTransaction",
+    "IdbTransactionMode",
+    "IdbObjectStore",
+    "IdbRequest",
+    "IdbCursorWithValue",
+    "Event",
+    "DomException",
+    "DomStringList",
+] }
 
 [lints]
 workspace = true
