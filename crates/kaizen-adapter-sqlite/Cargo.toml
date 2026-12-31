@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 kaizen-domain = { path = "../kaizen-domain" }
 kaizen-app = { path = "../kaizen-app" }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde_json = "1"
 
 [lints]
 workspace = true

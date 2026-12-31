@@ -1,7 +1,10 @@
 //! Native SQLite persistence adapter implementing `kaizen-app` storage ports.
-//!
-//! Phase 2 will add `rusqlite` and implement the v5 schema, migrations, and
-//! pending outbox queries for native targets (including Android).
+
+pub mod schema;
+pub mod storage;
+
+pub use schema::SCHEMA_VERSION;
+pub use storage::SqliteStorage;
 
 /// Returns the schema version expected from the core application layer.
 pub const fn expected_schema_version() -> u32 {
