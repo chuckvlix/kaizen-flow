@@ -32,7 +32,7 @@ Test runners: `cargo test --workspace` · `cargo clippy --workspace --all-target
 ## Tasks
 
 - [x] **T0** — `S1, S5, S6`: Phase 0 — tag `exact-v3.1`, branch `feat/rust-monorepo`, reorganize `infra/worker` and `shared/`, remove Exact scaffolding, scaffold 6-crate Hexagonal Cargo workspace, update docs/`AGENTS.md` · Route: inline · Risk: item 5 (deploy/env config & workspace scaffold) · Commit: `526c180`
-- [ ] **T1** — `S1, S2`: Phase 1 — port `kaizen-domain` and `kaizen-app` (ports, use cases, automatic `SyncCoordinator`) with in-memory unit tests · Route: pending authorization
+- [x] **T1** — `S1, S2`: Phase 1 — port `kaizen-domain` and `kaizen-app` (ports, use cases, automatic `SyncCoordinator`) with in-memory unit tests · Route: inline · Risk: item 2 & item 4 (auth/sync state machine & single-flight concurrency) · Commits: `5108eac`, `910404e`, `0131dcb`
 - [ ] **T2** — `S2`: Phase 2 — implement `kaizen-adapter-sqlite` (v5 schema) and `kaizen-adapter-supabase` (PostgREST/GoTrue) + audit prior sync flow · Route: pending authorization
 - [ ] **T3** — `S4`: Phase 3 — implement `kaizen-wasm` + browser persistence and `apps/web` (Preact + Vite + TS) integrated with Cloudflare Worker · Route: pending authorization
 - [ ] **T4** — `S3, S2`: Phase 4 — implement `kaizen-ffi` (UniFFI) and `apps/android` (Kotlin + Jetpack Compose + `WorkManager` auto-sync) · Route: pending authorization
@@ -57,3 +57,11 @@ Test runners: `cargo test --workspace` · `cargo clippy --workspace --all-target
   - `cargo metadata --no-deps --format-version 1`: 6 crates confirmed; `kaizen-domain` has `[]`, `kaizen-app` has `["kaizen-domain"]`, `kaizen-wasm` excludes `kaizen-adapter-sqlite`.
   - Git & preserved files: annotated tag `exact-v3.1` == `main` (`b548d58e6fed9d7bafd309f2d58d3a40976ec119`), `CLAUDE.md` symlink intact, `supabase/migrations/` (7 files), `supabase/.temp/`, `.env.local`, and `DEPLOYMENT.local.md` preserved.
   - Independent read-only verifier (`87cf1ea4-bd6e-4d9f-b3ce-521d035308bb`, `exact-v3.1..526c180`): `S1: PASS`, `S5: PASS`, `S6: PASS`, 0 blockers (`S2`/`S3`/`S4` deferred to Phases 1–4). Non-blocking notes: `bun.lock` still references `@supabase/postgrest-js@2.120.1` (to refresh in Phase 3 / next `bun install`), and gitignored Exact artifacts (`.exact/`, `app.contract.d.ts`, `dist/`, `dist.gen/`, `dist.gen.reaped`, `dist.lock`) remain untouched on disk.
+- **L7 (Phase 1 verification & independent audit on `b7ff779..0131dcb`):**
+  - Work units: `5108eac` (`kaizen-domain`), `910404e` (`kaizen-app` ports/sync engine/`SyncCoordinator`/in-memory adapters), `0131dcb` (`kaizen-app` use cases + multi-device integration tests).
+  - `cargo test --workspace`: 33 passed, 0 failed (`kaizen-domain`: 16, `kaizen-app`: 1 unit + 10 sync/coordinator + 3 multi-device, adapters/ffi/wasm: 4).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0, 0 warnings.
+  - `cargo fmt --all -- --check`: exit 0.
+  - `bun test infra/worker/worker.test.ts`: 3 pass, 0 fail (19 `expect()` calls).
+  - `cargo metadata --no-deps --format-version 1`: 6 crates confirmed; `kaizen-domain: []`, `kaizen-app: ["kaizen-domain"]`, `kaizen-wasm` excludes `kaizen-adapter-sqlite`; zero external deps in `Cargo.lock`.
+  - Independent read-only verifier (`912586a3-fa29-475e-a1c8-4b70696af42f`, `b7ff779..0131dcb`): `S1: PASS`, `S2: PASS`, `S6: PASS`, 0 blockers (`S3`/`S4` deferred to Phases 3–4). Non-blocking notes for Phase 2/polish: (1) emit remote tombstone on dedup if `dup_id` was previously synced, (2) enforce `sync_seq ASC` ordering in `kaizen-adapter-supabase`, (3) propagate winning `dup` casing to goals already pointing to canonical `area_id`, (4) wrap post-seed sync error in `SignInOutcome` instead of returning `Err`, (5) optionally check target overlap before persisting lazy `target_schedule` in `move_block_to_date`, (6) note delimiter assumption in `encode_seed_row_ids` (safe for UUIDs), (7) add `total_productive_minutes` convenience field to `MultiWeekKaizenTrend` if UI needs it.
