@@ -84,7 +84,26 @@ pub async fn sign_in_and_sync<
     match sync_with_cloud(storage, remote, user_id, clock.now_ms()).await {
         Ok(mut report) => {
             if ensure_user_seeded(storage, clock, ids, user_id, false).await? {
-                report = sync_with_cloud(storage, remote, user_id, clock.now_ms()).await?;
+                match sync_with_cloud(storage, remote, user_id, clock.now_ms()).await {
+                    Ok(second_report) => report = second_report,
+                    Err(sync_err) => {
+                        let pending_count = storage.count_pending_changes().await.unwrap_or(0);
+                        if sync_err.is_retryable_network() {
+                            events.emit(SyncEvent::Offline { pending_count });
+                        } else {
+                            events.emit(SyncEvent::SyncFailed {
+                                message: sync_err.to_string(),
+                                pending_count,
+                                retry_after_ms: None,
+                            });
+                        }
+                        return Ok(SignInOutcome {
+                            session,
+                            sync_report: None,
+                            sync_error: Some(sync_err),
+                        });
+                    }
+                }
             }
             events.emit(SyncEvent::SyncSucceeded {
                 report: report.clone(),

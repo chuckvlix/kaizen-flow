@@ -617,10 +617,11 @@ pub async fn apply_remote_table_rows<S: StoragePort>(
                     Some(SyncRecord::GoalArea(a)) => Some(a),
                     _ => None,
                 };
-                if let Some(dup) = dup_area {
+                if let Some(mut dup) = dup_area {
+                    let was_synced = dup.meta.sync_state == SyncState::Synced;
                     let mut merged = remote_area.clone();
                     if dup.meta.updated_at > remote_area.meta.updated_at {
-                        merged.name = dup.name;
+                        merged.name = dup.name.clone();
                         merged.sort_order = dup.sort_order;
                         merged.meta.updated_at = dup.meta.updated_at;
                         merged.meta.sync_state = SyncState::Pending;
@@ -628,9 +629,14 @@ pub async fn apply_remote_table_rows<S: StoragePort>(
                         merged.meta.sync_state = SyncState::Synced;
                     }
 
-                    // Repoint referencing goals and block_templates and mark them pending with bumped updated_at.
+                    // Repoint referencing goals (and refresh denormalized area casing on canonical goals)
+                    // and block_templates, marking them pending with bumped updated_at.
                     for goal in &mut goals_state {
-                        if goal.area_id == dup_id {
+                        let needs_repoint = goal.area_id == dup_id;
+                        let needs_rename = goal.meta.is_active()
+                            && goal.area_id == merged.meta.id
+                            && goal.area != merged.name;
+                        if needs_repoint || needs_rename {
                             goal.area_id = merged.meta.id.clone();
                             goal.area = merged.name.clone();
                             goal.meta.updated_at = monotonic_updated_at(
@@ -655,10 +661,23 @@ pub async fn apply_remote_table_rows<S: StoragePort>(
                         }
                     }
 
-                    ops.push(StorageOp::HardDeleteRecord {
-                        table: SyncTable::GoalAreas,
-                        id: dup_id,
-                    });
+                    if was_synced {
+                        // Tombstone duplicates already synced remotely so Pass 2 removes them
+                        // after Pass 1 repoints children (prevents resurrection on fresh pull).
+                        let ts =
+                            monotonic_updated_at(merged.meta.updated_at, Some(dup.meta.updated_at));
+                        dup.meta.deleted_at = Some(ts);
+                        dup.meta.updated_at = ts;
+                        dup.meta.sync_state = SyncState::Pending;
+                        let tomb = SyncRecord::GoalArea(dup);
+                        ops.push(StorageOp::UpsertRecord(tomb.clone()));
+                        local_by_id.insert(dup_id, tomb);
+                    } else {
+                        ops.push(StorageOp::HardDeleteRecord {
+                            table: SyncTable::GoalAreas,
+                            id: dup_id,
+                        });
+                    }
                     let merged_rec = SyncRecord::GoalArea(merged);
                     ops.push(StorageOp::UpsertRecord(merged_rec.clone()));
                     local_by_id.insert(remote_id.to_owned(), merged_rec);
@@ -689,10 +708,11 @@ pub async fn apply_remote_table_rows<S: StoragePort>(
                     Some(SyncRecord::BlockTemplate(t)) => Some(t),
                     _ => None,
                 };
-                if let Some(dup) = dup_tpl {
+                if let Some(mut dup) = dup_tpl {
+                    let was_synced = dup.meta.sync_state == SyncState::Synced;
                     let mut merged = remote_tpl.clone();
                     if dup.meta.updated_at > remote_tpl.meta.updated_at {
-                        merged.title = dup.title;
+                        merged.title = dup.title.clone();
                         merged.color = dup.color;
                         merged.sort_order = dup.sort_order;
                         merged.meta.updated_at = dup.meta.updated_at;
@@ -715,10 +735,21 @@ pub async fn apply_remote_table_rows<S: StoragePort>(
                         }
                     }
 
-                    ops.push(StorageOp::HardDeleteRecord {
-                        table: SyncTable::BlockTemplates,
-                        id: dup_id,
-                    });
+                    if was_synced {
+                        let ts =
+                            monotonic_updated_at(merged.meta.updated_at, Some(dup.meta.updated_at));
+                        dup.meta.deleted_at = Some(ts);
+                        dup.meta.updated_at = ts;
+                        dup.meta.sync_state = SyncState::Pending;
+                        let tomb = SyncRecord::BlockTemplate(dup);
+                        ops.push(StorageOp::UpsertRecord(tomb.clone()));
+                        local_by_id.insert(dup_id, tomb);
+                    } else {
+                        ops.push(StorageOp::HardDeleteRecord {
+                            table: SyncTable::BlockTemplates,
+                            id: dup_id,
+                        });
+                    }
                     let merged_rec = SyncRecord::BlockTemplate(merged);
                     ops.push(StorageOp::UpsertRecord(merged_rec.clone()));
                     local_by_id.insert(remote_id.to_owned(), merged_rec);

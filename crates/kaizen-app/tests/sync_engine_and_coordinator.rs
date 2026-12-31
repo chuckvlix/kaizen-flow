@@ -669,3 +669,155 @@ fn sync_runner_enforces_single_flight_and_schedules_followup_for_in_flight_mutat
     assert!(matches!(emitted[2], SyncEvent::SyncSucceeded { .. }));
     assert!(clock.now_ms() >= 1_000);
 }
+
+#[test]
+fn dedup_of_synced_duplicate_emits_remote_tombstone_after_repointing_children() {
+    let storage = InMemoryStorage::new();
+    let remote = InMemoryRemoteSync::new();
+
+    // Both areas already exist remotely (e.g., created independently on two synced devices).
+    let canonical = area("area-canon", Some("u1"), "Work", 0, 100);
+    let mut synced_dup = area("area-dup", Some("u1"), "work", 2, 300);
+    synced_dup.meta.sync_state = SyncState::Synced;
+
+    let mut dup_goal = Goal {
+        meta: SyncMetadata {
+            id: "g-dup".to_owned(),
+            user_id: Some("u1".to_owned()),
+            updated_at: 200,
+            deleted_at: None,
+            sync_state: SyncState::Synced,
+        },
+        title: "Dup Goal".to_owned(),
+        area_id: "area-dup".to_owned(),
+        area: "work".to_owned(),
+        target_unit: GoalTargetUnit::Minutes,
+        weekly_target: 60,
+        target_date: None,
+        completed_at: None,
+        sort_order: 0,
+        archived: false,
+    };
+    let mut canon_goal = dup_goal.clone();
+    canon_goal.meta.id = "g-canon".to_owned();
+    canon_goal.title = "Canon Goal".to_owned();
+    canon_goal.area_id = "area-canon".to_owned();
+    canon_goal.area = "Work".to_owned();
+
+    remote.seed_remote(SyncRecord::GoalArea(canonical)).unwrap();
+    remote
+        .seed_remote(SyncRecord::GoalArea(synced_dup.clone()))
+        .unwrap();
+    remote
+        .seed_remote(SyncRecord::Goal(dup_goal.clone()))
+        .unwrap();
+    remote
+        .seed_remote(SyncRecord::Goal(canon_goal.clone()))
+        .unwrap();
+
+    // Local device already synced the duplicate area and both goals.
+    dup_goal.meta.sync_state = SyncState::Synced;
+    canon_goal.meta.sync_state = SyncState::Synced;
+    block_on_ready(storage.apply_batch(vec![
+        StorageOp::SetSyncMeta {
+            key: META_OWNER_USER_ID.to_owned(),
+            value: "u1".to_owned(),
+        },
+        StorageOp::UpsertRecord(SyncRecord::GoalArea(synced_dup)),
+        StorageOp::UpsertRecord(SyncRecord::Goal(dup_goal)),
+        StorageOp::UpsertRecord(SyncRecord::Goal(canon_goal)),
+    ]))
+    .unwrap();
+
+    block_on_ready(sync_with_cloud(&storage, &remote, "u1", 1_000)).unwrap();
+
+    // Duplicate area must be soft-deleted remotely (never orphaned!).
+    let remote_areas = remote.snapshot_table(SyncTable::GoalAreas);
+    let remote_dup = remote_areas
+        .iter()
+        .find(|r| r.record.id() == "area-dup")
+        .expect("tombstoned duplicate should remain in remote table");
+    assert!(remote_dup.record.deleted_at().is_some());
+
+    // Both goals must point to canonical area and carry winning casing "work".
+    let remote_goals = remote.snapshot_table(SyncTable::Goals);
+    assert_eq!(remote_goals.len(), 2);
+    for row in remote_goals {
+        if let SyncRecord::Goal(g) = row.record {
+            assert_eq!(g.area_id, "area-canon");
+            assert_eq!(g.area, "work");
+        } else {
+            panic!("expected goal");
+        }
+    }
+}
+
+#[test]
+fn post_seed_sync_failure_returns_sign_in_outcome_instead_of_err() {
+    use kaizen_app::memory::{InMemoryAuth, SequentialIdGenerator};
+    use kaizen_app::use_cases::account::{Credentials, sign_in_and_sync};
+
+    let storage = InMemoryStorage::new();
+    let remote = InMemoryRemoteSync::new();
+    let auth = InMemoryAuth::new();
+    let clock = FakeClock::new(1_798_675_200_000);
+    let ids = SequentialIdGenerator::new("s");
+    let events = RecordingEventSink::new();
+
+    // First sync pulls 10 empty tables cleanly; seeding runs; second sync's first pull fails!
+    struct FailAfterTenPulls {
+        inner: InMemoryRemoteSync,
+        remaining_ok_pulls: std::sync::atomic::AtomicUsize,
+    }
+    impl RemoteSyncPort for FailAfterTenPulls {
+        async fn upsert(
+            &self,
+            table: SyncTable,
+            rows: Vec<RemoteSyncRecord>,
+        ) -> Result<(), AppError> {
+            self.inner.upsert(table, rows).await
+        }
+        async fn pull(
+            &self,
+            table: SyncTable,
+            since: i64,
+            limit: usize,
+        ) -> Result<Vec<RemoteSyncRecord>, AppError> {
+            let prev = self.remaining_ok_pulls.try_update(
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+                |v| v.checked_sub(1),
+            );
+            if prev.is_err() {
+                return Err(AppError::Network("dropped after seed".to_owned()));
+            }
+            self.inner.pull(table, since, limit).await
+        }
+    }
+
+    let flaky = FailAfterTenPulls {
+        inner: remote,
+        remaining_ok_pulls: std::sync::atomic::AtomicUsize::new(10),
+    };
+    let outcome = block_on_ready(sign_in_and_sync(
+        &storage,
+        &flaky,
+        &auth,
+        &clock,
+        &ids,
+        &events,
+        Credentials {
+            email: "new@kaizen.app",
+            password: "secret",
+        },
+    ))
+    .expect("post-seed sync error must be surfaced inside SignInOutcome");
+    assert!(outcome.sync_report.is_none());
+    assert!(matches!(outcome.sync_error, Some(AppError::Network(_))));
+    assert!(
+        events
+            .events()
+            .iter()
+            .any(|e| matches!(e, SyncEvent::Offline { .. }))
+    );
+}
