@@ -1,7 +1,15 @@
 //! Android composition root exposing the Rust core via UniFFI (Phase 4).
 //!
 //! Wires `kaizen-app` with `kaizen-adapter-sqlite` and
-//! `kaizen-adapter-supabase` for Kotlin / Jetpack Compose and `WorkManager`.
+//! `kaizen-adapter-supabase` (`native-http`) for Kotlin / Jetpack Compose and `WorkManager`.
+
+pub mod controller;
+pub mod dto;
+pub mod error;
+pub mod ffi_api;
+pub mod runtime;
+
+uniffi::setup_scaffolding!();
 
 /// Returns the schema version exposed to the Android host.
 pub const fn android_schema_version() -> u32 {

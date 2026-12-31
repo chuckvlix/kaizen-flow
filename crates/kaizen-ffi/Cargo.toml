@@ -6,14 +6,34 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "kaizen_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
 [dependencies]
 kaizen-domain = { path = "../kaizen-domain" }
 kaizen-app = { path = "../kaizen-app" }
 kaizen-adapter-sqlite = { path = "../kaizen-adapter-sqlite" }
-kaizen-adapter-supabase = { path = "../kaizen-adapter-supabase" }
+kaizen-adapter-supabase = { path = "../kaizen-adapter-supabase", features = ["native-http"] }
+uniffi = "0.33.0"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 serde_json = "1"
 
-[lints]
-workspace = true
+[lints.rust]
+# UniFFI proc-macro scaffolding emits internal FFI bindings requiring unsafe in macro expansions.
+# Hand-written source code in this crate contains zero unsafe blocks.
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
